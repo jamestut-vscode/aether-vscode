@@ -270,6 +270,7 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 			cursorInactiveStyle: vscodeToXtermCursorStyle(config.cursorStyleInactive),
 			cursorWidth: config.cursorWidth,
 			macOptionIsMeta: config.macOptionIsMeta,
+			allowMouseReporting: config.allowMouseReporting,
 			macOptionClickForcesSelection: config.macOptionClickForcesSelection,
 			rightClickSelectsWord: config.rightClickBehavior === 'selectWord',
 			fastScrollSensitivity: config.fastScrollSensitivity,
@@ -611,6 +612,7 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 		this.raw.options.fastScrollSensitivity = config.fastScrollSensitivity;
 		this.raw.options.scrollSensitivity = config.mouseWheelScrollSensitivity;
 		this.raw.options.macOptionIsMeta = config.macOptionIsMeta;
+		this.raw.options.allowMouseReporting = config.allowMouseReporting;
 		const editorOptions = this._configurationService.getValue<IEditorOptions>('editor');
 		this.raw.options.altClickMovesCursor = config.altClickMovesCursor && editorOptions.multiCursorModifier === 'alt';
 		this.raw.options.macOptionClickForcesSelection = config.macOptionClickForcesSelection;
