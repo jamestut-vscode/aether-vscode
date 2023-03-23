@@ -146,6 +146,11 @@ const terminalConfiguration: IStringDictionary<IConfigurationPropertySchema> = {
 		type: 'boolean',
 		default: false
 	},
+	[TerminalSettingId.AllowMouseReporting]: {
+		description: localize('terminal.integrated.allowMouseReporting', "Controls whether to report mouse activities to the terminal app."),
+		type: 'boolean',
+		default: false
+	},
 	[TerminalSettingId.MacOptionClickForcesSelection]: {
 		description: localize('terminal.integrated.macOptionClickForcesSelection', "Controls whether to force selection when using Option+click on macOS. This will force a regular (line) selection and disallow the use of column selection mode. This enables copying and pasting using the regular terminal selection, for example, when mouse mode is enabled in tmux."),
 		type: 'boolean',

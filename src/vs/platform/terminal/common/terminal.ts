@@ -50,6 +50,7 @@ export const enum TerminalSettingId {
 	TabsLocation = 'terminal.integrated.tabs.location',
 	TabsFocusMode = 'terminal.integrated.tabs.focusMode',
 	TabsAllowAgentCliTitle = 'terminal.integrated.tabs.allowAgentCliTitle',
+	AllowMouseReporting = 'terminal.integrated.allowMouseReporting',
 	MacOptionIsMeta = 'terminal.integrated.macOptionIsMeta',
 	MacOptionClickForcesSelection = 'terminal.integrated.macOptionClickForcesSelection',
 	AltClickMovesCursor = 'terminal.integrated.altClickMovesCursor',
