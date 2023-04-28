@@ -781,11 +781,6 @@ class ReconnectionTimer implements IDisposable {
 	}
 }
 
-/**
- * The time when a prompt is shown to the user
- */
-const DISCONNECT_PROMPT_TIME = 40 * 1000; // 40 seconds
-
 export class RemoteAgentConnectionStatusListener extends Disposable implements IWorkbenchContribution {
 
 	static readonly ID = 'workbench.contrib.remoteAgentConnectionStatusListener';
@@ -918,12 +913,10 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 							reconnectionToken: e.reconnectionToken,
 						});
 
-						if (visibleProgress || e.millisSinceLastIncomingData > DISCONNECT_PROMPT_TIME) {
-							if (!visibleProgress) {
-								visibleProgress = showProgress(null, [reconnectButton, reloadButton]);
-							}
-							visibleProgress.report(nls.localize('connectionLost', "Connection Lost"));
+						if (!visibleProgress) {
+							visibleProgress = showProgress(null, [reconnectButton, reloadButton]);
 						}
+						visibleProgress.report(nls.localize('connectionLost', "Connection Lost"));
 						break;
 
 					case PersistentConnectionEventType.ReconnectionWait:
@@ -960,18 +953,16 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 							attempt: e.attempt
 						});
 
-						if (visibleProgress || e.millisSinceLastIncomingData > DISCONNECT_PROMPT_TIME) {
-							visibleProgress = showProgress(null, [reloadButton]);
-							visibleProgress.report(nls.localize('reconnectionRunning', "Disconnected. Attempting to reconnect..."));
+						visibleProgress = showProgress(null, [reloadButton]);
+						visibleProgress.report(nls.localize('reconnectionRunning', "Disconnected. Attempting to reconnect..."));
 
-							// Register to listen for quick input is opened
-							disposableListener.value = quickInputService.onShow(() => {
-								// Need to move from dialog if being shown and user needs to type in a prompt
-								if (visibleProgress && visibleProgress.location === ProgressLocation.Dialog) {
-									visibleProgress = showProgress(ProgressLocation.Notification, [reloadButton], visibleProgress.lastReport);
-								}
-							});
-						}
+						// Register to listen for quick input is opened
+						disposableListener.value = quickInputService.onShow(() => {
+							// Need to move from dialog if being shown and user needs to type in a prompt
+							if (visibleProgress && visibleProgress.location === ProgressLocation.Dialog) {
+								visibleProgress = showProgress(ProgressLocation.Notification, [reloadButton], visibleProgress.lastReport);
+							}
+						});
 
 						break;
 
