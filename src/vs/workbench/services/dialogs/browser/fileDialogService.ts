@@ -33,7 +33,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 		const schema = this.getFileSystemSchema(options);
 
 		if (!options.defaultUri) {
-			options.defaultUri = await this.defaultFilePath(schema);
+			options.defaultUri = await this.defaultFileToOpenPath(schema);
 		}
 
 		if (this.shouldUseSimplified(schema)) {
@@ -52,7 +52,7 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 		const schema = this.getFileSystemSchema(options);
 
 		if (!options.defaultUri) {
-			options.defaultUri = await this.defaultFilePath(schema);
+			options.defaultUri = await this.defaultFileToOpenPath(schema);
 		}
 
 		if (this.shouldUseSimplified(schema)) {
