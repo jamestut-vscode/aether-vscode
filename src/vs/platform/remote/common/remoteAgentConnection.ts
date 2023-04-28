@@ -657,7 +657,7 @@ export abstract class PersistentConnection extends Disposable {
 		const logPrefix = commonLogPrefix(this._connectionType, this.reconnectionToken, true);
 		this._options.logService.info(`${logPrefix} starting reconnecting loop. You can get more information with the trace log level.`);
 		this._fireStateChange(new ConnectionLostEvent(this.reconnectionToken, this.protocol.getMillisSinceLastIncomingData()));
-		const TIMES = [0, 5, 5, 10, 10, 10, 10, 10, 30];
+		const TIMES = [0, 5, 30, 60];
 		const graceTime = this._reconnectionGraceTime;
 		this._options.logService.info(`${logPrefix} starting reconnection with grace time: ${graceTime}ms (${Math.floor(graceTime / 1000)}s)`);
 		if (graceTime <= 0) {
