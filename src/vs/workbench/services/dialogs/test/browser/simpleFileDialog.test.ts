@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { mainWindow } from '../../../../../base/browser/window.js';
-import { timeout } from '../../../../../base/common/async.js';
+import { DeferredPromise, timeout } from '../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { posix, win32 } from '../../../../../base/common/path.js';
@@ -18,7 +18,7 @@ import { createFileSystemProviderError, FileSystemProviderErrorCode, IFileServic
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
-import { IQuickInputService, IQuickPick, IQuickPickItem, ItemActivation } from '../../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService, IQuickPick, IQuickPickItem, ItemActivation, QuickPickFocus } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { TestAccessibilityService } from '../../../../../platform/accessibility/test/common/testAccessibilityService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -226,6 +226,34 @@ suite('SimpleFileDialog', () => {
 			});
 		});
 
+		test('save dialog keeps the file name when moving down to the parent folder', async () => {
+			const { dialog, quickInputService } = await createDialog();
+			const result = dialog.showSaveDialog({ defaultUri: resources.joinPath(childFolder, 'new.txt') });
+			await timeout(0);
+			const picker = quickInputService.currentQuickInput as IQuickPick<ResourceItem>;
+			const state = () => ({ value: picker.value, active: picker.activeItems.map(item => item.label) });
+			picker.focus(QuickPickFocus.Next);
+			await timeout(0);
+			const highlighted = state();
+			picker.accept();
+			await timeout(0);
+			const navigated = state();
+			picker.focus(QuickPickFocus.Next);
+			picker.focus(QuickPickFocus.Next);
+			const child = state();
+			picker.focus(QuickPickFocus.Previous);
+			const parent = state();
+			picker.hide();
+
+			assert.deepStrictEqual({ highlighted, navigated, child, parent, result: await result }, {
+				highlighted: { value: '/root/child/new.txt', active: ['..'] },
+				navigated: { value: '/root/new.txt', active: [] },
+				child: { value: '/root/child', active: ['child'] },
+				parent: { value: '/root/', active: ['..'] },
+				result: undefined,
+			});
+		});
+
 		test('save dialogs remain single-select', async () => {
 			const { dialog, quickInputService } = await createDialog();
 			const result = dialog.showSaveDialog({ defaultUri: resources.joinPath(root, 'new.txt') });
@@ -237,6 +265,85 @@ suite('SimpleFileDialog', () => {
 			assert.deepStrictEqual({ canSelectMany, result: await result }, {
 				canSelectMany: false,
 				result: undefined,
+			});
+		});
+
+		suite('save dialog on a slow file system', () => {
+			async function openSlow() {
+				const { dialog, quickInputService } = await createDialog();
+				const resolve = fileService.resolve;
+				let loading = new DeferredPromise<void>();
+				fileService.resolve = (async (resource: URI) => {
+					await loading.p;
+					return resolve.call(fileService, resource);
+				}) as typeof fileService.resolve;
+				const result = dialog.showSaveDialog({ defaultUri: textFile });
+				await timeout(0);
+				const picker = quickInputService.currentQuickInput as IQuickPick<ResourceItem>;
+				const state = () => ({ busy: picker.busy, value: picker.value, selection: picker.valueSelection });
+				const finishLoading = async () => {
+					loading.complete();
+					await timeout(0);
+				};
+				const acceptChildFolder = async () => {
+					loading = new DeferredPromise<void>();
+					picker.activeItems = picker.items.filter(item => item.label === 'child');
+					picker.accept();
+					await timeout(0);
+				};
+				const type = async (value: string, cursor: number) => {
+					const input = mainWindow.document.activeElement;
+					assert.ok(input instanceof HTMLInputElement);
+					input.value = value;
+					input.setSelectionRange(cursor, cursor);
+					input.dispatchEvent(new Event('input'));
+					await timeout(0);
+				};
+				return { picker, result, state, finishLoading, acceptChildFolder, type };
+			}
+
+			test('keeps the file name when the folder changes', async () => {
+				const { picker, result, state, finishLoading, acceptChildFolder } = await openSlow();
+				await finishLoading();
+				await acceptChildFolder();
+				await finishLoading();
+				const navigated = state();
+				picker.accept();
+
+				assert.deepStrictEqual({ navigated, result: (await result)?.path }, {
+					navigated: { busy: false, value: '/root/child/notes.txt', selection: ['/root/child/'.length, '/root/child/'.length] },
+					result: '/root/child/notes.txt',
+				});
+			});
+
+			test('does not touch the input when the user types while the dialog opens', async () => {
+				const { picker, result, state, finishLoading, type } = await openSlow();
+				const opened = state();
+				await type('/root/my notes.txt', '/root/my '.length);
+				await finishLoading();
+				const loaded = state();
+				const labels = picker.items.map(item => item.label);
+				picker.hide();
+				await result;
+
+				assert.deepStrictEqual({ opened, loaded, labels }, {
+					opened: { busy: true, value: '/root/notes.txt', selection: ['/root/'.length, '/root/notes'.length] },
+					loaded: { busy: false, value: '/root/my notes.txt', selection: ['/root/my '.length, '/root/my '.length] },
+					labels: ['..', 'child', 'notes.txt', 'screenshot.png'],
+				});
+			});
+
+			test('does not touch the input when the user types while the folder changes', async () => {
+				const { picker, result, state, finishLoading, acceptChildFolder, type } = await openSlow();
+				await finishLoading();
+				await acceptChildFolder();
+				await type('/root/my notes.txt', '/root/my '.length);
+				await finishLoading();
+				const loaded = state();
+				picker.hide();
+				await result;
+
+				assert.deepStrictEqual(loaded, { busy: false, value: '/root/my notes.txt', selection: ['/root/my '.length, '/root/my '.length] });
 			});
 		});
 
