@@ -154,7 +154,7 @@
     "@xterm/addon-unicode11": "^0.10.0-beta.331",
     "@xterm/addon-webgl": "^0.20.0-beta.330",
     "@xterm/headless": "^6.1.0-beta.335",
-    "@xterm/xterm": "^6.1.0-beta.337",
+    "@xterm/xterm": "https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz",
     "chrome-remote-interface": "^0.33.0",
     "detect-libc": "^2.1.2",
     "foundry-local-sdk": "2.2.1",
