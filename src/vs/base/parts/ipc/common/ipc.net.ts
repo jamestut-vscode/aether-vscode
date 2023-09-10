@@ -293,11 +293,11 @@ export const enum ProtocolConstants {
 	 */
 	AcknowledgeTime = 2000, // 2 seconds
 	/**
-	 * If there is a sent message that has been unacknowledged for 20 seconds,
-	 * and we didn't see any incoming server data in the past 20 seconds,
+	 * If there is a sent message that has been unacknowledged for 6 seconds,
+	 * and we didn't see any incoming server data in the past 6 seconds,
 	 * then consider the connection has timed out.
 	 */
-	TimeoutTime = 20000, // 20 seconds
+	TimeoutTime = 6000, // 6 seconds
 	/**
 	 * If there is no reconnection within this time-frame, consider the connection permanently closed...
 	 */
@@ -307,9 +307,9 @@ export const enum ProtocolConstants {
 	 */
 	ReconnectionShortGraceTime = 5 * 60 * 1000, // 5min
 	/**
-	 * Send a message every 5 seconds to avoid that the connection is closed by the OS.
+	 * Send a message every second to avoid that the connection is closed by the OS.
 	 */
-	KeepAliveSendTime = 5000, // 5 seconds
+	KeepAliveSendTime = 1000, // 1 second
 }
 
 class ProtocolMessage {
@@ -1179,8 +1179,8 @@ export class PersistentProtocol implements IMessagePassingProtocol {
 
 	/**
 	 * Called after sending a keepalive. Both sides of this protocol send
-	 * keepalives every KeepAliveSendTime (5s), so receiving no data for
-	 * TimeoutTime (20s) means the connection is dead. This catches silent
+	 * keepalives every KeepAliveSendTime (1s), so receiving no data for
+	 * TimeoutTime (6s) means the connection is dead. This catches silent
 	 * connection deaths that _recvAckCheck cannot detect because there are
 	 * no unacknowledged regular messages.
 	 */
