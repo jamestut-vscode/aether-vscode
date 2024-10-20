@@ -111,6 +111,15 @@ export const separateRootMembers: Readonly<Record<string, readonly string[]>> = 
 };
 
 /**
+ * Built-in extensions from git submodules. They come from repositories of their own, with their own
+ * `package-lock.json`, so they are not members of the pnpm workspace: the root postinstall installs
+ * each one with `npm ci`. They must not have production dependencies that the build has to package.
+ */
+export const npmExtensions = [
+	'extensions/vscode-remote-resolver',
+];
+
+/**
  * Distro folders, present only when the distro is checked out in `.build/distro`. Each one is a
  * separate pnpm install root, never a workspace member.
  */
