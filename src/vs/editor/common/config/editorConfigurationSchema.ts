@@ -63,6 +63,11 @@ const editorConfiguration: IConfigurationNode = {
 			default: EDITOR_MODEL_DEFAULTS.largeFileOptimizations,
 			description: nls.localize('largeFileOptimizations', "Special handling for large files to disable certain memory intensive features.")
 		},
+		'editor.largeFileSync': {
+			type: 'boolean',
+			default: EDITOR_MODEL_DEFAULTS.largeFileSync,
+			description: nls.localize('largeFileSync', "Enable web workers and extensions to access large files.")
+		},
 		'editor.wordBasedSuggestions': {
 			enum: ['off', 'offWithInlineSuggestions', 'currentDocument', 'matchingDocuments', 'allDocuments'],
 			default: 'offWithInlineSuggestions',
