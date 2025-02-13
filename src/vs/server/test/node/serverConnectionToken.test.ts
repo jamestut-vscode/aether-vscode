@@ -24,10 +24,10 @@ suite('parseServerConnectionToken', () => {
 		assert.strictEqual(isError(r), true);
 	}
 
-	test('no arguments generates a token that is mandatory', async () => {
+	test('no arguments means no token', async () => {
 		const result = await parseServerConnectionToken({} as ServerParsedArgs, async () => 'defaultTokenValue');
 		assert.ok(!(result instanceof ServerConnectionTokenParseError));
-		assert.ok(result.type === ServerConnectionTokenType.Mandatory);
+		assert.ok(result.type === ServerConnectionTokenType.None);
 	});
 
 	test('--without-connection-token', async () => {
