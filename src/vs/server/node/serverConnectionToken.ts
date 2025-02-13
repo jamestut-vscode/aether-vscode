@@ -87,7 +87,7 @@ export async function parseServerConnectionToken(args: ServerParsedArgs, default
 		return new MandatoryServerConnectionToken(connectionToken);
 	}
 
-	return new MandatoryServerConnectionToken(await defaultValue());
+	return new NoneServerConnectionToken();
 }
 
 export async function determineServerConnectionToken(args: ServerParsedArgs): Promise<ServerConnectionToken | ServerConnectionTokenParseError> {
