@@ -87,7 +87,7 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
 
 		function stripRemoteFromRecent(recent: IRecent): IRecent {
 			if (isRecentWorkspace(recent)) {
-				const wsConfig = recent.workspace;
+				const wsConfig = { ...recent.workspace };
 				wsConfig.configPath = stripRemoteFromUri(wsConfig.configPath);
 				return { label: recent.label, workspace: wsConfig };
 			} else if (isRecentFolder(recent)) {
