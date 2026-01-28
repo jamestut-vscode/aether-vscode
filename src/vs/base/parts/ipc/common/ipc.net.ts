@@ -301,7 +301,7 @@ export const enum ProtocolConstants {
 	/**
 	 * If there is no reconnection within this time-frame, consider the connection permanently closed...
 	 */
-	ReconnectionGraceTime = 3 * 60 * 60 * 1000, // 3hrs
+	ReconnectionGraceTime = 24 * 60 * 60 * 1000, // 24hrs
 	/**
 	 * Maximal grace time between the first and the last reconnection...
 	 */

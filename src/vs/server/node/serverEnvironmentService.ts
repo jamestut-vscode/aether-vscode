@@ -94,7 +94,7 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	'use-host-proxy': { type: 'boolean' },
 	'without-browser-env-var': { type: 'boolean' },
-	'reconnection-grace-time': { type: 'string', cat: 'o', args: 'seconds', description: nls.localize('reconnection-grace-time', "Override the reconnection grace time window in seconds. Defaults to 10800 (3 hours).") },
+	'reconnection-grace-time': { type: 'string', cat: 'o', args: 'seconds', description: nls.localize('reconnection-grace-time', "Override the reconnection grace time window in seconds. Defaults to {0} ({1} hours).", Math.floor(ProtocolConstants.ReconnectionGraceTime / 1000).toString(), Math.floor(ProtocolConstants.ReconnectionGraceTime / 1000 / 3600).toString()) },
 
 	/* ----- server cli ----- */
 
