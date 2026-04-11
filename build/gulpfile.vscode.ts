@@ -531,6 +531,8 @@ function packageTask(platform: string, arch: string, sourceFolderName: string, d
 	return task;
 }
 
+export const packageClientTask = packageTask;
+
 function hasAuthenticodeSignature(filePath: string): Promise<boolean> {
 	return new Promise((resolve, reject) => {
 		const proc = cp.spawn('signtool.exe', ['verify', '/pa', filePath]);
