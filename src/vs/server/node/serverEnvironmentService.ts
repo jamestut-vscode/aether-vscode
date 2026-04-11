@@ -82,7 +82,7 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	/* ----- remote development options ----- */
 
-	'enable-remote-auto-shutdown': { type: 'boolean' },
+	'remote-auto-shutdown-timeout': { type: 'string' },
 	'remote-auto-shutdown-without-delay': { type: 'boolean' },
 	'inspect-ptyhost': { type: 'string', allowEmptyValue: true },
 
@@ -221,7 +221,7 @@ export interface ServerParsedArgs {
 
 	/* ----- remote development options ----- */
 
-	'enable-remote-auto-shutdown'?: boolean;
+	'remote-auto-shutdown-timeout'?: string;
 	'remote-auto-shutdown-without-delay'?: boolean;
 	'inspect-ptyhost'?: string;
 
