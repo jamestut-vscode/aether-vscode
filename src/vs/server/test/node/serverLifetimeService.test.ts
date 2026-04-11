@@ -66,7 +66,7 @@ suite('ServerLifetimeService', () => {
 		let exits = 0;
 		let aborts = 0;
 		const service = ds.add(new ServerLifetimeService(
-			{ enableAutoShutdown: true, shutdownWithoutDelay: true },
+			{ autoShutdownTimeout: 300, shutdownWithoutDelay: true },
 			() => { exits++; return undefined as never; },
 			new NullLogService(),
 		));
@@ -97,7 +97,7 @@ suite('ServerLifetimeService', () => {
 	test('does not exit when shutdown is delayed during a join', async () => {
 		let exits = 0;
 		const service = ds.add(new ServerLifetimeService(
-			{ enableAutoShutdown: true, shutdownWithoutDelay: true },
+			{ autoShutdownTimeout: 300, shutdownWithoutDelay: true },
 			() => { exits++; return undefined as never; },
 			new NullLogService(),
 		));
