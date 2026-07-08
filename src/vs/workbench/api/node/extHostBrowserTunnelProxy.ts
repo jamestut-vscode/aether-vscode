@@ -150,7 +150,7 @@ export class NodeExtHostBrowserTunnelProxy extends Disposable implements IExtHos
 		};
 
 		return {
-			commit: this._initData.commit,
+			ipcVersion: this._initData.ipcVersion,
 			quality: this._initData.quality,
 			addressProvider: this._addressProvider,
 			remoteSocketFactoryService,

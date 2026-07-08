@@ -225,7 +225,7 @@ export class BaseTunnelService extends AbstractTunnelService {
 		} else {
 			this.logService.trace(`ForwardedPorts: (TunnelService) Creating tunnel without provider ${remoteHost}:${remotePort} on local port ${localPort}.`);
 			const options: IConnectionOptions = {
-				commit: this.productService.commit,
+				ipcVersion: this.productService.ipcVersion,
 				quality: this.productService.quality,
 				addressProvider: addressOrTunnelProvider,
 				remoteSocketFactoryService: this.remoteSocketFactoryService,

@@ -31,6 +31,7 @@ export interface IExtensionHostInitData {
 	quality: string | undefined;
 	commit?: string;
 	date?: string;
+	ipcVersion: string;
 	/**
 	 * When set to `0`, no polling for the parent process still running will happen.
 	 */

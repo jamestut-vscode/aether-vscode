@@ -84,7 +84,7 @@ suite('RemoteAgentConnection', () => {
 			const socket = new TestSocket();
 			const protocol = disposables.add(new PersistentProtocol({ socket, sendKeepAlive: false }));
 			const connection = disposables.add(new TestPersistentConnection({
-				commit: undefined,
+				ipcVersion: 'test',
 				quality: undefined,
 				addressProvider: { getAddress: async () => ({ connectTo: new WebSocketRemoteConnection('localhost', 0), connectionToken: undefined }) },
 				remoteSocketFactoryService: new RemoteSocketFactoryService(),
@@ -132,7 +132,7 @@ suite('RemoteAgentConnection', () => {
 			const protocol = disposables.add(new PersistentProtocol({ socket, sendKeepAlive: false }));
 
 			const options: IConnectionOptions = {
-				commit: undefined,
+				ipcVersion: 'test',
 				quality: undefined,
 				addressProvider: { getAddress: async () => ({ connectTo: new WebSocketRemoteConnection('localhost', 0), connectionToken: undefined }) },
 				remoteSocketFactoryService: new RemoteSocketFactoryService(),
