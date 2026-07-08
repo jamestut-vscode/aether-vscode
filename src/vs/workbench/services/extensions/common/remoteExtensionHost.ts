@@ -88,7 +88,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 
 	public start(): Promise<IMessagePassingProtocol> {
 		const options: IConnectionOptions = {
-			commit: this._productService.commit,
+			ipcVersion: this._productService.ipcVersion,
 			quality: this._productService.quality,
 			addressProvider: {
 				getAddress: async () => {
@@ -208,7 +208,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 		this.extensions = remoteInitData.extensions;
 		const workspace = this._contextService.getWorkspace();
 		return {
-			commit: this._productService.commit,
+			ipcVersion: this._productService.ipcVersion,
 			version: this._productService.version,
 			quality: this._productService.quality,
 			date: this._productService.date,

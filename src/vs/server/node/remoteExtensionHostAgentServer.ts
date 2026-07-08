@@ -332,13 +332,10 @@ class RemoteExtensionHostAgentServer extends Disposable implements IServerAPI {
 					return rejectWebSocketConnection(`Invalid second message field type`);
 				}
 
-				const rendererCommit = msg2.commit;
-				const myCommit = this._productService.commit;
-				if (rendererCommit && myCommit) {
-					// Running in the built version where commits are defined
-					if (rendererCommit !== myCommit) {
-						return rejectWebSocketConnection(`Client refused: version mismatch`);
-					}
+				const clientIpcVersion = msg2.ipcVersion;
+				const myIpcVersion = this._productService.ipcVersion;
+				if (clientIpcVersion !== myIpcVersion) {
+					return rejectWebSocketConnection(`Client refused: IPC version mismatch`);
 				}
 
 				let valid = false;
