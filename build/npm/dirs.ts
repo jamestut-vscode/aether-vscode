@@ -54,6 +54,7 @@ export const dirs = [
 	'extensions/vscode-colorize-perf-tests',
 	'extensions/vscode-test-resolver',
 	'extensions/vscode-remote-resolver',
+	'extensions/vscext-copy-path',
 	'remote',
 	'remote/web',
 	'test/automation',
