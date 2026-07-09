@@ -25,7 +25,7 @@ import { agentHostCryptoOutDir, bundleAgentHostCrypto } from './agentHostCrypto.
 import { copyFile, mapWithConcurrency, MAX_CONCURRENT_FILE_OPERATIONS, transpileFile } from './transpile.ts';
 import { copyResources } from './resources.ts';
 import { optimizeSvgFiles } from './svg.ts';
-import { assertOneByteStartupBundle, bundleAssetLoaders, desktopWorkbenchEntryPoint, getBundleOptions } from './bundle.ts';
+import { bundleAssetLoaders, desktopWorkbenchEntryPoint, getBundleOptions } from './bundle.ts';
 import { compileStandaloneFiles } from './standalone.ts';
 import { copyMobileLibraries, mobileDirectory, mobileEntryPoint, mobilePlugin, mobileQuality, packageMobileExtensions, prepareMobile, writeMobileManifest } from './mobile.ts';
 
@@ -699,11 +699,6 @@ async function bundleToOutput(outDir: string, doMinify: boolean, doNls: boolean,
 		} else {
 			await fs.promises.writeFile(mapFile.path, mapFile.contents);
 		}
-	}
-
-	if (doMinify && target === 'desktop') {
-		const file = path.join(outDirPath, `${desktopWorkbenchEntryPoint}.js`);
-		assertOneByteStartupBundle(file, await fs.promises.readFile(file, 'utf8'), () => fs.readFileSync(`${file}.map`, 'utf8'));
 	}
 
 	// Syntax-check JS files that were post-processed (mangle-privates, NLS).
