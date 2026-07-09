@@ -5,8 +5,6 @@ packages:
   - .vscode/extensions/vscode-pr-pinger
   - extensions
   - extensions/configuration-editing
-  - extensions/copilot
-  - extensions/copilot/chat-lib
   - extensions/css-language-features
   - extensions/css-language-features/server
   - extensions/debug-auto-launch
@@ -15,8 +13,6 @@ packages:
   - extensions/extension-editing
   - extensions/git
   - extensions/git-base
-  - extensions/github
-  - extensions/github-authentication
   - extensions/grunt
   - extensions/gulp
   - extensions/html-language-features
@@ -30,7 +26,6 @@ packages:
   - extensions/markdown-math
   - extensions/merge-conflict
   - extensions/mermaid-markdown-features
-  - extensions/microsoft-authentication
   - extensions/notebook-renderers
   - extensions/npm
   - extensions/pdf-preview
@@ -118,8 +113,6 @@ optimisticRepeatInstall: false
 ignoredOptionalDependencies:
   - '@parcel/watcher-*'
 allowBuilds:
-  '@azure/msal-node-extensions@5.3.2': true
-  '@azure/msal-node-runtime@0.20.1': true
   '@parcel/watcher@2.5.6': true
   '@playwright/browser-chromium@1.61.1': true
   '@vscode/fs-copyfile@2.0.0': true
@@ -161,7 +154,6 @@ overrides:
   '@vscode/web-editors@0.0.2-150>@vscode/hubrpc': 0.0.2-54
   '@vscode/web-editors@0.0.2-104>@vscode/hubrpc': 0.0.2-54
   '@vscode/web-editors@0.0.2-41>@vscode/hubrpc': 0.0.2-15
-  '@azure/msal-node-extensions@5.3.2>keytar': file:extensions/microsoft-authentication/packageMocks/keytar
   # pdf.js needs a native canvas only in Node.js; the PDF preview runs it in a webview
   'pdfjs-dist>@napi-rs/canvas': '-'
 # @vscode/extension-telemetry requires @microsoft/applicationinsights-common without declaring it. Each
