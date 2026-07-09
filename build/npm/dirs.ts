@@ -117,6 +117,7 @@ export const separateRootMembers: Readonly<Record<string, readonly string[]>> = 
  */
 export const npmExtensions = [
 	'extensions/vscode-remote-resolver',
+	'extensions/vscext-copy-path',
 ];
 
 /**
