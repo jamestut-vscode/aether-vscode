@@ -8,7 +8,6 @@ import { TernarySearchTree } from '../common/ternarySearchTree.js';
 import * as uuid from '../common/uuid.js';
 import { getMac } from './macAddress.js';
 import { isWindows } from '../common/platform.js';
-import { stripUTF8BOM } from '../common/strings.js';
 
 // http://www.techrepublic.com/blog/data-center/mac-address-scorecard-for-common-virtual-machine-platforms/
 // VMware ESX 3, Server, Workstation, Player	00-50-56, 00-0C-29, 00-05-69
@@ -117,12 +116,6 @@ export async function getSqmMachineId(errorLogger: (error: Error) => void): Prom
 }
 
 export async function getDevDeviceId(errorLogger: (error: Error) => void): Promise<string> {
-	try {
-		const deviceIdPackage = await import('@vscode/deviceid');
-		const id = await deviceIdPackage.getDeviceId();
-		return stripUTF8BOM(id);
-	} catch (err) {
-		errorLogger(err);
-		return uuid.generateUuid();
-	}
+	// hardcoded ID
+	return "546509c7-ca2d-4590-984e-0ad61ba88bdb";
 }
