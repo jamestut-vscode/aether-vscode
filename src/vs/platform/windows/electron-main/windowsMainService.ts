@@ -364,6 +364,43 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		let filesToOpen: IFilesToOpen | undefined;
 		let maybeOpenEmptyWindow = false;
 
+		// assign remoteAuthority to URIs if needed
+		const remoteAuthority = openConfig.remoteAuthority || this.getLastActiveWindow()?.remoteAuthority;
+		if (remoteAuthority && openConfig.urisToOpen && openConfig.urisToOpen.length > 0) {
+			const newUrisToOpen = openConfig.urisToOpen.map((openable): IWindowOpenable => {
+				let uri: URI;
+				if (isWorkspaceToOpen(openable)) {
+					uri = openable.workspaceUri;
+				} else if (isFolderToOpen(openable)) {
+					uri = openable.folderUri;
+				} else {
+					uri = openable.fileUri;
+				}
+				// Re-attach the remote authority to host-stripped recents (which are stored as `file://` URIs with a remote-OS path).
+				// Genuinely local `file://` openables, notably untitled workspaces created by the "Duplicate Workspace" action,
+				// which live under the client's `untitledWorkspacesHome`, must be left untouched so the new remote
+				// window still resolves them against the local disk provider rather than looking for them on the remote host.
+				// The same goes for the workspace of the Agents window, which is always local.
+				let newUri: URI;
+				if (uri.scheme === Schemas.file && !extUriBiasedIgnorePathCase.isEqualOrParent(uri, this.environmentMainService.untitledWorkspacesHome) && !isEqual(uri, this.environmentMainService.agentSessionsWorkspace)) {
+					newUri = URI.from({ scheme: 'vscode-remote', authority: remoteAuthority, path: uri.path });
+				} else {
+					newUri = uri;
+				}
+				if (isWorkspaceToOpen(openable)) {
+					return { workspaceUri: newUri };
+				} else if (isFolderToOpen(openable)) {
+					return { folderUri: newUri };
+				} else {
+					return { fileUri: newUri };
+				}
+			});
+			openConfig = {
+				...openConfig,
+				urisToOpen: newUrisToOpen
+			};
+		}
+
 		// Identify things to open from open config
 		const { pathsToOpen, requestedPaths } = await this.getPathsToOpen(openConfig);
 		this.logService.trace('windowsManager#open pathsToOpen', pathsToOpen);
@@ -1310,9 +1347,6 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 			}
 
 			const fileUri = URI.file(path);
-
-			// since file does not seem to exist anymore, remove from recent
-			this.workspacesHistoryMainService.removeRecentlyOpened([fileUri]);
 
 			// assume this is a file that does not yet exist
 			if (options.ignoreFileNotFound && error.code === 'ENOENT') {
