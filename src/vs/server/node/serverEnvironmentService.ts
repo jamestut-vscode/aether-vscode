@@ -36,7 +36,7 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	/* ----- vs code options ---	-- */
 
-	'user-data-dir': OPTIONS['user-data-dir'],
+	'user-data-dir': { type: 'string' },
 	'enable-smoke-test-driver': OPTIONS['enable-smoke-test-driver'],
 	'disable-telemetry': OPTIONS['disable-telemetry'],
 	'disable-experiments': OPTIONS['disable-experiments'],
@@ -61,9 +61,9 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	/* ----- extension management ----- */
 
-	'extensions-dir': OPTIONS['extensions-dir'],
-	'extensions-download-dir': OPTIONS['extensions-download-dir'],
-	'builtin-extensions-dir': OPTIONS['builtin-extensions-dir'],
+	'extensions-dir': { type: 'string' },
+	'extensions-download-dir': { type: 'string' },
+	'builtin-extensions-dir': { type: 'string' },
 	'install-extension': OPTIONS['install-extension'],
 	'install-builtin-extension': OPTIONS['install-builtin-extension'],
 	'update-extensions': OPTIONS['update-extensions'],
