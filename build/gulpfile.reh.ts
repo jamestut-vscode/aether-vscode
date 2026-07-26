@@ -137,7 +137,8 @@ const serverWithWebEntryPoints = [
 const bootstrapEntryPoints = [
 	'out-build/server-main.js',
 	'out-build/server-cli.js',
-	'out-build/bootstrap-fork.js'
+	'out-build/bootstrap-fork.js',
+	'out-build/server-launcher-main.js'
 ];
 
 function getNodeVersion() {
@@ -510,6 +511,9 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 					.pipe(util.setExecutableBit()),
 				gulp.src('resources/server/bin/code-server.sh', { base: '.' })
 					.pipe(rename(`bin/${product.serverApplicationName}`))
+					.pipe(util.setExecutableBit()),
+				gulp.src(`resources/server/bin/code-server-launcher.sh`, { base: '.' })
+					.pipe(rename(`bin/launcher`))
 					.pipe(util.setExecutableBit())
 			);
 		}
