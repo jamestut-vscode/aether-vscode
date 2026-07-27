@@ -411,7 +411,7 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 			);
 		} else if (platform === 'linux' || platform === 'alpine' || platform === 'darwin') {
 			result = merge(result,
-				gulp.src(`resources/server/bin/remote-cli/${platform === 'darwin' ? 'code-darwin.sh' : 'code-linux.sh'}`, { base: '.' })
+				gulp.src('resources/server/bin/remote-cli/code.sh', { base: '.' })
 					.pipe(replace('@@VERSION@@', version))
 					.pipe(replace('@@IPCVERSION@@', product.ipcVersion))
 					.pipe(replace('@@COMMIT@@', commit || ''))
