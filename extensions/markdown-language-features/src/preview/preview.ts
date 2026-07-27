@@ -726,7 +726,7 @@ export class DynamicMarkdownPreview extends Disposable implements IManagedMarkdo
 		const webview = vscode.window.createWebviewPanel(
 			DynamicMarkdownPreview.viewType,
 			DynamicMarkdownPreview.#getPreviewTitle(input.resource, input.locked),
-			previewColumn, { enableFindWidget: true, });
+			previewColumn, { enableFindWidget: true, retainContextWhenHidden: true, });
 
 		webview.iconPath = contentProvider.iconPath;
 
