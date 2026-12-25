@@ -24,6 +24,7 @@ import { Client as MessagePortClient } from '../../../base/parts/ipc/common/ipc.
 import { acquirePort, MessagePortAcquisitionError } from '../../../base/parts/ipc/electron-browser/ipc.mp.js';
 import { ipcRenderer } from '../../../base/parts/sandbox/electron-browser/globals.js';
 import { localize } from '../../../nls.js';
+import { ChatAIDisabledSettingId } from '../../chat/common/chatSettings.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { IEnvironmentService } from '../../environment/common/environment.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
@@ -381,6 +382,11 @@ export class LocalAgentHostServiceClient extends Disposable implements IAgentHos
 	}
 
 	startAgentHost(): void {
+		if (!this._protocolClient && this._configurationService.getValue<boolean>(ChatAIDisabledSettingId) === true) {
+			this._logService.info(`${LOG_PREFIX} Not starting the agent host, because ${ChatAIDisabledSettingId} is on`);
+			return;
+		}
+
 		if (!this._protocolClient) {
 			mark('code/agentHost/willStart');
 			this._startupTelemetry = this._register(this._instantiationService.createInstance(
