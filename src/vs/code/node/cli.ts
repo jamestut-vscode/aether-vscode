@@ -92,13 +92,13 @@ export async function main(argv: string[]): Promise<void> {
 	// Help (general)
 	if (args.help) {
 		const executable = `${product.applicationName}${isWindows ? '.exe' : ''}`;
-		console.log(buildHelpMessage(product.nameLong, executable, product.version, OPTIONS));
+		console.log(buildHelpMessage(product.nameLong, executable, product.version, product.ipcVersion, OPTIONS));
 	}
 
 	// Help (chat)
 	else if (args.chat?.help) {
 		const executable = `${product.applicationName}${isWindows ? '.exe' : ''}`;
-		console.log(buildHelpMessage(product.nameLong, executable, product.version, OPTIONS.chat.options, { isChat: true }));
+		console.log(buildHelpMessage(product.nameLong, executable, product.version, product.ipcVersion, OPTIONS.chat.options, { isChat: true }));
 	}
 
 	// Version Info
