@@ -736,11 +736,6 @@ export class EditorPart extends Part<IEditorPartMemento> implements IEditorPart,
 			if (this.hasMaximizedGroup() && !this.isGroupMaximized(group)) {
 				this.unmaximizeGroup();
 			}
-
-			const viewSize = this.gridWidget.getViewSize(group);
-			if (viewSize.width === group.minimumWidth || viewSize.height === group.minimumHeight) {
-				this.arrangeGroups(GroupsArrangement.EXPAND, group);
-			}
 		} catch (error) {
 			// ignore: method might be called too early before view is known to grid
 		}
