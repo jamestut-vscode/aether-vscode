@@ -10,6 +10,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as readline from 'node:readline';
+import * as cp from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import minimist from 'minimist';
 import { devInjectNodeModuleLookupPath, removeGlobalNodeJsModuleLookupPaths } from './bootstrap-node.js';
@@ -25,10 +26,21 @@ perf.mark('code/server/start');
 
 // Do a quick parse to determine if a server or the cli needs to be started
 const parsedArgs = minimist(process.argv.slice(2), {
-	boolean: ['start-server', 'list-extensions', 'print-ip-address', 'help', 'version', 'accept-server-license-terms', 'update-extensions'],
+	boolean: ['start-server', 'list-extensions', 'print-ip-address', 'help', 'version', 'accept-server-license-terms', 'update-extensions', 'daemonize'],
 	string: ['install-extension', 'install-builtin-extension', 'uninstall-extension', 'locate-extension', 'socket-path', 'host', 'port', 'compatibility', 'agent-host-port', 'agent-host-path'],
 	alias: { help: 'h', version: 'v' }
 });
+
+if (parsedArgs.daemonize) {
+	const newArgv = process.argv.slice();
+	newArgv.splice(0, 1);
+	newArgv.splice(newArgv.indexOf('--daemonize'), 1);
+	const proc = cp.spawn(process.execPath, newArgv, { stdio: 'ignore', detached: true });
+	console.log(`PID of server daemon is ${proc.pid}`);
+	proc.unref();
+	process.exit(0);
+}
+
 ['host', 'port', 'accept-server-license-terms'].forEach(e => {
 	if (!parsedArgs[e]) {
 		const envValue = process.env[`VSCODE_SERVER_${e.toUpperCase().replace('-', '_')}`];

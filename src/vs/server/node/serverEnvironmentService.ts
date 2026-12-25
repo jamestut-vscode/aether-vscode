@@ -29,13 +29,14 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 	'disable-websocket-compression': { type: 'boolean' },
 	'print-startup-performance': { type: 'boolean' },
 	'print-ip-address': { type: 'boolean' },
+	'daemonize': { type: 'boolean', cat: 'o', description: nls.localize('daemonize', 'Fork and run in the background as a daemon.') },
 	'accept-server-license-terms': { type: 'boolean', cat: 'o', description: nls.localize('acceptLicenseTerms', "If set, the user accepts the server license terms and the server will be started without a user prompt.") },
 	'server-data-dir': { type: 'string', cat: 'o', description: nls.localize('serverDataDir', "Specifies the directory that server data is kept in.") },
 	'telemetry-level': { type: 'string', cat: 'o', args: 'level', description: nls.localize('telemetry-level', "Sets the initial telemetry level. Valid levels are: 'off', 'crash', 'error' and 'all'. If not specified, the server will send telemetry until a client connects, it will then use the clients telemetry setting. Setting this to 'off' is equivalent to --disable-telemetry") },
 
 	/* ----- vs code options ---	-- */
 
-	'user-data-dir': OPTIONS['user-data-dir'],
+	'user-data-dir': { type: 'string' },
 	'enable-smoke-test-driver': OPTIONS['enable-smoke-test-driver'],
 	'disable-telemetry': OPTIONS['disable-telemetry'],
 	'disable-experiments': OPTIONS['disable-experiments'],
@@ -60,9 +61,9 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	/* ----- extension management ----- */
 
-	'extensions-dir': OPTIONS['extensions-dir'],
-	'extensions-download-dir': OPTIONS['extensions-download-dir'],
-	'builtin-extensions-dir': OPTIONS['builtin-extensions-dir'],
+	'extensions-dir': { type: 'string' },
+	'extensions-download-dir': { type: 'string' },
+	'builtin-extensions-dir': { type: 'string' },
 	'install-extension': OPTIONS['install-extension'],
 	'install-builtin-extension': OPTIONS['install-builtin-extension'],
 	'update-extensions': OPTIONS['update-extensions'],
@@ -81,7 +82,7 @@ export const serverOptions: OptionDescriptions<Required<ServerParsedArgs>> = {
 
 	/* ----- remote development options ----- */
 
-	'enable-remote-auto-shutdown': { type: 'boolean' },
+	'remote-auto-shutdown-timeout': { type: 'string' },
 	'remote-auto-shutdown-without-delay': { type: 'boolean' },
 	'inspect-ptyhost': { type: 'string', allowEmptyValue: true },
 
@@ -156,6 +157,8 @@ export interface ServerParsedArgs {
 	'print-startup-performance'?: boolean;
 	'print-ip-address'?: boolean;
 
+	'daemonize'?: boolean;
+
 	'accept-server-license-terms': boolean;
 
 	'server-data-dir'?: string;
@@ -218,7 +221,7 @@ export interface ServerParsedArgs {
 
 	/* ----- remote development options ----- */
 
-	'enable-remote-auto-shutdown'?: boolean;
+	'remote-auto-shutdown-timeout'?: string;
 	'remote-auto-shutdown-without-delay'?: boolean;
 	'inspect-ptyhost'?: string;
 
