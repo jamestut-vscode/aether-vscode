@@ -176,11 +176,6 @@ export class NativeWorkspaceEditingService extends AbstractWorkspaceEditingServi
 	}
 
 	async enterWorkspace(workspaceUri: URI): Promise<void> {
-		const stopped = await this.extensionService.stopExtensionHosts(localize('restartExtensionHost.reason', "Opening a multi-root workspace"));
-		if (!stopped) {
-			return;
-		}
-
 		const oldWorkspace = toWorkspaceIdentifier(this.contextService.getWorkspace());
 		const result = await this.doEnterWorkspace(workspaceUri);
 		if (result) {
@@ -201,12 +196,13 @@ export class NativeWorkspaceEditingService extends AbstractWorkspaceEditingServi
 		// TODO@aeschli: workaround until restarting works
 		if (this.environmentService.remoteAuthority) {
 			this.hostService.reload();
-		}
-
-		// Restart the extension host: entering a workspace means a new location for
-		// storage and potentially a change in the workspace.rootPath property.
-		else {
-			this.extensionService.startExtensionHosts();
+		} else {
+			const stopped = await this.extensionService.stopExtensionHosts(localize('restartExtensionHost.reason', "Opening a multi-root workspace."));
+			if (stopped) {
+				// Restart the extension host: entering a workspace means a new location for
+				// storage and potentially a change in the workspace.rootPath property.
+				this.extensionService.startExtensionHosts();
+			}
 		}
 	}
 }
