@@ -28,6 +28,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IProgress, IProgressStep, IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { ILifecycleService } from '../../../services/lifecycle/common/lifecycle.js';
 import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ReconnectionWaitEvent, PersistentConnectionEventType } from '../../../../platform/remote/common/remoteAgentConnection.js';
@@ -790,7 +791,8 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 		@IQuickInputService quickInputService: IQuickInputService,
 		@ILogService logService: ILogService,
 		@IWorkbenchEnvironmentService environmentService: IWorkbenchEnvironmentService,
-		@ITelemetryService telemetryService: ITelemetryService
+		@ITelemetryService telemetryService: ITelemetryService,
+		@ILifecycleService lifecycleService: ILifecycleService
 	) {
 		super();
 		const connection = remoteAgentService.getConnection();
@@ -841,6 +843,12 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 			this._register(connection.onDidStateChange((e) => {
 				visibleProgress?.stopTimer();
 				disposableListener.clear();
+
+				if (lifecycleService.willShutdown) {
+					// The dialog of the shutdown shows the state of the connection
+					hideProgress();
+					return;
+				}
 
 				switch (e.type) {
 					case PersistentConnectionEventType.ConnectionLost:
