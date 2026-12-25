@@ -1646,12 +1646,6 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 			});
 			mark('code/didCreateCodeWindow');
 
-			// Add as window tab if configured (macOS only)
-			if (options.forceNewTabbedWindow) {
-				const activeWindow = this.getLastActiveWindow();
-				activeWindow?.addTabbedWindow(createdWindow);
-			}
-
 			// Add to our list of windows
 			this.windows.set(createdWindow.id, createdWindow);
 
