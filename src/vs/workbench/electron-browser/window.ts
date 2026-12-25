@@ -25,12 +25,13 @@ import { IWorkspaceEditingService } from '../services/workspaces/common/workspac
 import { IMenuService, MenuId, IMenu, MenuItemAction, MenuRegistry } from '../../platform/actions/common/actions.js';
 import { ICommandAction } from '../../platform/action/common/action.js';
 import { getFlatActionBarActions } from '../../platform/actions/browser/menuEntryActionViewItem.js';
-import { RunOnceScheduler } from '../../base/common/async.js';
+import { DeferredPromise, IntervalTimer, RunOnceScheduler } from '../../base/common/async.js';
+import { safeIntl } from '../../base/common/date.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
-import { LifecyclePhase, ILifecycleService, WillShutdownEvent, ShutdownReason, BeforeShutdownErrorEvent, BeforeShutdownEvent } from '../services/lifecycle/common/lifecycle.js';
+import { IWillShutdownEventJoiner, LifecyclePhase, ILifecycleService, WillShutdownEvent, ShutdownReason, BeforeShutdownErrorEvent, BeforeShutdownEvent } from '../services/lifecycle/common/lifecycle.js';
 import { IWorkspaceFolderCreationData } from '../../platform/workspaces/common/workspaces.js';
 import { IIntegrityService } from '../services/integrity/common/integrity.js';
-import { isWindows, isMacintosh } from '../../base/common/platform.js';
+import { isWindows, isMacintosh, language } from '../../base/common/platform.js';
 import { IProductService } from '../../platform/product/common/productService.js';
 import { INotificationService, NeverShowAgainScope, NotificationPriority, Severity } from '../../platform/notification/common/notification.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
@@ -70,6 +71,8 @@ import { IPreferencesService } from '../services/preferences/common/preferences.
 import { IUtilityProcessWorkerWorkbenchService } from '../services/utilityProcess/electron-browser/utilityProcessWorkerWorkbenchService.js';
 import { registerWindowDriver } from '../services/driver/browser/driver.js';
 import { mainWindow } from '../../base/browser/window.js';
+import { IRemoteAgentService } from '../services/remote/common/remoteAgentService.js';
+import { PersistentConnection } from '../../platform/remote/common/remoteAgentConnection.js';
 import { BaseWindow } from '../browser/window.js';
 import { IHostService } from '../services/host/browser/host.js';
 import { IStatusbarService, ShowTooltipCommand, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
@@ -130,6 +133,7 @@ export class NativeWindow extends BaseWindow {
 		@IUtilityProcessWorkerWorkbenchService private readonly utilityProcessWorkerWorkbenchService: IUtilityProcessWorkerWorkbenchService,
 		@IHostService hostService: IHostService,
 		@IContextMenuService contextMenuService: IContextMenuService,
+		@IRemoteAgentService private readonly remoteAgentService: IRemoteAgentService,
 	) {
 		super(mainWindow, undefined, hostService, nativeEnvironmentService, contextMenuService, layoutService);
 
@@ -521,27 +525,77 @@ export class NativeWindow extends BaseWindow {
 
 	private onWillShutdown({ reason, force, joiners }: WillShutdownEvent): void {
 
-		// Delay so that the dialog only appears after timeout
-		const shutdownDialogScheduler = new RunOnceScheduler(() => {
-			const pendingJoiners = joiners();
+		let title: string | undefined;
+		let detail: string | undefined;
+		let dialog: DeferredPromise<void> | undefined;
 
+		// The dialog cannot change its text, so replace it when the shutdown waits for something else
+		const updateDialog = () => {
+			const content = this.toShutdownDialogContent(reason, joiners());
+			if (content.title === title && content.detail === detail) {
+				return;
+			}
+			({ title, detail } = content);
+
+			dialog?.complete();
+			const newDialog = dialog = new DeferredPromise<void>();
 			this.progressService.withProgress({
 				location: ProgressLocation.Dialog, 				// use a dialog to prevent the user from making any more interactions now
 				buttons: [this.toForceShutdownLabel(reason)],	// allow to force shutdown anyway
 				cancellable: false,								// do not allow to cancel
 				sticky: true,									// do not allow to dismiss
-				title: this.toShutdownLabel(reason, false),
-				detail: pendingJoiners.length > 0 ? localize('willShutdownDetail', "The following operations are still running: \n{0}", pendingJoiners.map(joiner => `- ${joiner.label}`).join('\n')) : undefined
+				title,
+				detail
 			}, () => {
-				return Event.toPromise(this.lifecycleService.onDidShutdown); // dismiss this dialog when we actually shutdown
+				return newDialog.p;
 			}, () => {
+				dialogUpdater.cancel();
 				force();
 			});
+		};
+
+		// Delay so that the dialog only appears after timeout
+		const dialogUpdater = new IntervalTimer();
+		const shutdownDialogScheduler = new RunOnceScheduler(() => {
+			updateDialog();
+			dialogUpdater.cancelAndSet(updateDialog, 200, mainWindow);
 		}, 1200);
 		shutdownDialogScheduler.schedule();
 
-		// Dispose scheduler when we actually shutdown
-		Event.once(this.lifecycleService.onDidShutdown)(() => shutdownDialogScheduler.dispose());
+		// Dismiss the dialog when we actually shutdown
+		Event.once(this.lifecycleService.onDidShutdown)(() => {
+			shutdownDialogScheduler.dispose();
+			dialogUpdater.dispose();
+			dialog?.complete();
+		});
+	}
+
+	private toShutdownDialogContent(reason: ShutdownReason, pendingJoiners: IWillShutdownEventJoiner[]): { title: string; detail: string | undefined } {
+		const connection = this.remoteAgentService.getConnection()?.getManagementConnection();
+		if (connection && pendingJoiners.length > 0 && pendingJoiners.every(joiner => joiner.id === 'join.disconnectRemote')) {
+			if (PersistentConnection.isReconnecting) {
+				return {
+					title: localize('shutdownRemoteReconnecting', "Reconnecting to close the remote session..."),
+					detail: localize('shutdownRemoteReconnectingDetail', "The connection to the server was lost. If you close now, the session stays on the server for up to {0}.", this.toDurationLabel(connection.reconnectionGraceTime))
+				};
+			}
+
+			return {
+				title: localize('shutdownRemote', "Closing the remote session..."),
+				detail: localize('shutdownRemoteDetail', "Waiting for the server to confirm.")
+			};
+		}
+
+		return {
+			title: this.toShutdownLabel(reason, false),
+			detail: pendingJoiners.length > 0 ? localize('willShutdownDetail', "The following operations are still running: \n{0}", pendingJoiners.map(joiner => `- ${joiner.label}`).join('\n')) : undefined
+		};
+	}
+
+	private toDurationLabel(ms: number): string {
+		const seconds = ms / 1000;
+		const [value, unit] = seconds >= 3600 ? [seconds / 3600, 'hour'] : seconds >= 60 ? [seconds / 60, 'minute'] : [seconds, 'second'];
+		return safeIntl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long', maximumFractionDigits: 1 }).value.format(value);
 	}
 
 	private toShutdownLabel(reason: ShutdownReason, isError: boolean): string {
@@ -573,13 +627,13 @@ export class NativeWindow extends BaseWindow {
 	private toForceShutdownLabel(reason: ShutdownReason): string {
 		switch (reason) {
 			case ShutdownReason.CLOSE:
-				return localize('shutdownForceClose', "Close Anyway");
+				return localize('shutdownForceClose', "Close Now");
 			case ShutdownReason.QUIT:
-				return localize('shutdownForceQuit', "Quit Anyway");
+				return localize('shutdownForceQuit', "Quit Now");
 			case ShutdownReason.RELOAD:
-				return localize('shutdownForceReload', "Reload Anyway");
+				return localize('shutdownForceReload', "Reload Now");
 			case ShutdownReason.LOAD:
-				return localize('shutdownForceLoad', "Change Anyway");
+				return localize('shutdownForceLoad', "Change Now");
 		}
 	}
 
