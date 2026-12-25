@@ -45,16 +45,7 @@ const shouldSpawnCli = parsedArgs.help || parsedArgs.version || extensionLookupA
 
 const nlsConfiguration = await resolveNLSConfiguration({ userLocale: 'en', osLocale: 'en', commit: product.commit, nlsMetadataHash: product.nlsMetadataHash, userDataPath: '', nlsMetadataPath: import.meta.dirname });
 
-if (parsedArgs['agent-host-ca'] !== undefined) {
-	try {
-		await bootstrapCode(nlsConfiguration);
-		const { runAgentHostCertificateCommand } = await import('./vs/platform/agentHost/node/copilot/copilotSandboxCertificateCli.js');
-		process.exitCode = await runAgentHostCertificateCommand(parsedArgs['agent-host-ca'], parsedArgs['agent-host-ca-confirm'] === true);
-	} catch (error) {
-		console.error(error);
-		process.exitCode = 1;
-	}
-} else if (shouldSpawnCli) {
+if (shouldSpawnCli) {
 	loadCode(nlsConfiguration).then((mod) => {
 		mod.spawnCli();
 	});
