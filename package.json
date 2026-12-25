@@ -134,7 +134,7 @@
     "@xterm/addon-unicode11": "^0.10.0-beta.285",
     "@xterm/addon-webgl": "^0.20.0-beta.284",
     "@xterm/headless": "^6.1.0-beta.285",
-    "@xterm/xterm": "^6.1.0-beta.285",
+    "@xterm/xterm": "https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.285-m2/xtermjs.tar.gz",
     "chrome-remote-interface": "^0.33.0",
     "detect-libc": "^2.1.2",
     "http-proxy-agent": "^7.0.0",
