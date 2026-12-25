@@ -240,5 +240,6 @@
 	"extensionsGallery": {
 		"serviceUrl": "https://open-vsx.org/vscode/gallery",
 		"itemUrl": "https://open-vsx.org/vscode/item"
-	}
+	},
+	"ipcVersion": "1.127.0-m2"
 }
