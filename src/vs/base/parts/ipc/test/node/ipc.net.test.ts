@@ -475,6 +475,67 @@ suite('PersistentProtocol reconnection', () => {
 		);
 	});
 
+	test('a disconnect message that got lost is sent again after a reconnection', async () => {
+		await runWithFakedTimers({ useFakeTimers: true, maxTaskCount: 1000 }, async () => {
+			const loadEstimator: ILoadEstimator = { hasHighLoad: () => false };
+			const aSocket = new NodeSocket(new Ether().a); // nothing arrives at B before the reconnection
+			const a = new PersistentProtocol({ socket: aSocket, loadEstimator });
+			const b = new PersistentProtocol({ socket: new NodeSocket(new Ether().b), loadEstimator });
+			const received: string[] = [];
+			const listeners = new DisposableStore();
+			listeners.add(b.onMessage(msg => received.push(msg.toString())));
+			listeners.add(b.onDidDispose(() => received.push('disconnect')));
+
+			a.send(VSBuffer.fromString('a1'));
+			a.sendDisconnect();
+			await timeout(100);
+			assert.deepStrictEqual(received, []);
+
+			aSocket.dispose();
+			const ether2 = new Ether();
+			b.beginAcceptReconnection(new NodeSocket(ether2.b), null);
+			b.endAcceptReconnection();
+			a.beginAcceptReconnection(new NodeSocket(ether2.a), null);
+			await timeout(100);
+			assert.deepStrictEqual(received, []);
+			a.endAcceptReconnection();
+			await timeout(100);
+			assert.deepStrictEqual(received, ['a1', 'disconnect']);
+
+			listeners.dispose();
+			a.dispose();
+			b.dispose();
+		});
+	});
+
+	test('a disconnect message during a reconnection is sent once at its end', async () => {
+		await runWithFakedTimers({ useFakeTimers: true, maxTaskCount: 1000 }, async () => {
+			const loadEstimator: ILoadEstimator = { hasHighLoad: () => false };
+			const ether = new Ether();
+			const aSocket = new NodeSocket(ether.a);
+			const a = new PersistentProtocol({ socket: aSocket, loadEstimator });
+			const b = new PersistentProtocol({ socket: new NodeSocket(ether.b), loadEstimator });
+			let disconnects = 0;
+			const listener = b.onDidDispose(() => disconnects++);
+
+			aSocket.dispose();
+			const ether2 = new Ether();
+			b.beginAcceptReconnection(new NodeSocket(ether2.b), null);
+			b.endAcceptReconnection();
+			a.beginAcceptReconnection(new NodeSocket(ether2.a), null);
+			a.sendDisconnect();
+			await timeout(100);
+			assert.strictEqual(disconnects, 0);
+			a.endAcceptReconnection();
+			await timeout(100);
+			assert.strictEqual(disconnects, 1);
+
+			listener.dispose();
+			a.dispose();
+			b.dispose();
+		});
+	});
+
 	test('onSocketTimeout is emitted at most once every 20s', async () => {
 		await runWithFakedTimers(
 			{

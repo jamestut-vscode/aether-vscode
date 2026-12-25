@@ -249,10 +249,7 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 		this._register(connection.protocol.onDidDispose(() => {
 			connection.dispose();
 		}));
-		this.end = () => {
-			connection.protocol.sendDisconnect();
-			return connection.protocol.drain();
-		};
+		this.end = () => connection.end();
 		this._register(connection.onDidStateChange(e => this._onDidStateChange.fire(e)));
 		return connection.client;
 	}

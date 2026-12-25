@@ -10,12 +10,11 @@ import { Schemas } from '../../../../base/common/network.js';
 import * as platform from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IMessagePassingProtocol } from '../../../../base/parts/ipc/common/ipc.js';
-import { PersistentProtocol } from '../../../../base/parts/ipc/common/ipc.net.js';
 import { IExtensionHostDebugService } from '../../../../platform/debug/common/extensionHostDebug.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { ILogService, ILoggerService } from '../../../../platform/log/common/log.js';
 import { IProductService } from '../../../../platform/product/common/productService.js';
-import { IConnectionOptions, IRemoteExtensionHostStartParams, connectRemoteAgentExtensionHost } from '../../../../platform/remote/common/remoteAgentConnection.js';
+import { ExtensionHostPersistentConnection, IConnectionOptions, IRemoteExtensionHostStartParams, connectRemoteAgentExtensionHost } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import { IRemoteAuthorityResolverService, IRemoteConnectionData } from '../../../../platform/remote/common/remoteAuthorityResolver.js';
 import { IRemoteSocketFactoryService } from '../../../../platform/remote/common/remoteSocketFactoryService.js';
 import { ISignService } from '../../../../platform/sign/common/sign.js';
@@ -23,6 +22,7 @@ import { ITelemetryService } from '../../../../platform/telemetry/common/telemet
 import { isLoggingOnly } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
+import { ILifecycleService } from '../../lifecycle/common/lifecycle.js';
 import { IDefaultLogLevelsService } from '../../log/common/defaultLogLevels.js';
 import { parseExtensionDevOptions } from './extensionDevOptions.js';
 import { IExtensionHostInitData, MessageType, UIKind, createMessageOfType, isMessageOfType } from './extensionHostProtocol.js';
@@ -54,7 +54,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 	private _onExit: Emitter<[number, string | null]> = this._register(new Emitter<[number, string | null]>());
 	public readonly onExit: Event<[number, string | null]> = this._onExit.event;
 
-	private _protocol: PersistentProtocol | null;
+	private _connection: ExtensionHostPersistentConnection | null = null;
 	private _hasLostConnection: boolean;
 	private _terminating: boolean;
 	private _hasDisconnected = false;
@@ -75,10 +75,10 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 		@IProductService private readonly _productService: IProductService,
 		@ISignService private readonly _signService: ISignService,
 		@IDefaultLogLevelsService private readonly _defaultLogLevelsService: IDefaultLogLevelsService,
+		@ILifecycleService private readonly _lifecycleService: ILifecycleService,
 	) {
 		super();
 		this.remoteAuthority = this._initDataProvider.remoteAuthority;
-		this._protocol = null;
 		this._hasLostConnection = false;
 		this._terminating = false;
 
@@ -126,6 +126,11 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 			}
 
 			return connectRemoteAgentExtensionHost(options, startParams).then(result => {
+				this._connection = result;
+				if (this._terminating) {
+					// The window or the extension host was closed while connecting
+					this._endSession(result);
+				}
 				this._register(result);
 				const { protocol, debugPort, reconnectionToken } = result;
 				const isExtensionDevelopmentDebug = typeof debugPort === 'number';
@@ -170,7 +175,6 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 							disposable.dispose();
 
 							// release this promise
-							this._protocol = protocol;
 							resolve(protocol);
 
 							return;
@@ -271,29 +275,32 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 	}
 
 	async disconnect() {
-		if (this._protocol && !this._hasDisconnected) {
-			this._protocol.send(createMessageOfType(MessageType.Terminate));
-			this._protocol.sendDisconnect();
+		this._terminating = true;
+		if (this._connection && !this._hasDisconnected) {
 			this._hasDisconnected = true;
-			await this._protocol.drain();
+			const ended = this._endSession(this._connection);
+			if (this._lifecycleService.willShutdown) {
+				// Nothing can end the session once the window is gone, so wait until the server has confirmed it
+				await ended;
+			} else {
+				await this._connection.protocol.drain();
+			}
 		}
 	}
 
-	override dispose(): void {
-		super.dispose();
+	private _endSession(connection: ExtensionHostPersistentConnection): Promise<void> {
+		connection.protocol.send(createMessageOfType(MessageType.Terminate));
+		return connection.end();
+	}
 
-		this._terminating = true;
+	override dispose(): void {
+		// Send the extension host a request to terminate itself
+		// (graceful termination)
 		this.disconnect();
 
-		if (this._protocol) {
-			// Send the extension host a request to terminate itself
-			// (graceful termination)
-			// setTimeout(() => {
-			// console.log(`SENDING TERMINATE TO REMOTE EXT HOST!`);
-			this._protocol.getSocket().end();
-			// this._protocol.drain();
-			this._protocol = null;
-			// }, 1000);
-		}
+		super.dispose();
+
+		this._connection?.protocol.getSocket().end();
+		this._connection = null;
 	}
 }

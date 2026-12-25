@@ -308,7 +308,13 @@ async function createExtHostProtocol(): Promise<IMessagePassingProtocol> {
 				if (isMessageOfType(msg, MessageType.Terminate)) {
 					this._terminating = true;
 					this._protocolListener.dispose();
-					onTerminate('received terminate message from renderer');
+					if (protocol instanceof PersistentProtocol) {
+						// The renderer waits for this before it closes the connection
+						protocol.sendDisconnect();
+						protocol.drain().finally(() => onTerminate('received terminate message from renderer'));
+					} else {
+						onTerminate('received terminate message from renderer');
+					}
 				} else {
 					this._onMessage.fire(msg);
 				}
