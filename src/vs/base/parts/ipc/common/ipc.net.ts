@@ -921,6 +921,10 @@ export class PersistentProtocol implements IMessagePassingProtocol {
 	sendDisconnect(): void {
 		if (!this._didSendDisconnect) {
 			this._didSendDisconnect = true;
+			if (this._isReconnecting) {
+				// will be sent in `endAcceptReconnection`
+				return;
+			}
 			const msg = new ProtocolMessage(ProtocolMessageType.Disconnect, 0, 0, getEmptyBuffer());
 			this._socketWriter.write(msg);
 			this._socketWriter.flush();
@@ -984,6 +988,10 @@ export class PersistentProtocol implements IMessagePassingProtocol {
 		const toSend = this._outgoingUnackMsg.toArray();
 		for (let i = 0, len = toSend.length; i < len; i++) {
 			this._socketWriter.write(toSend[i]);
+		}
+		if (this._didSendDisconnect) {
+			// The other party still expects us to be there, so it didn't receive this message
+			this._socketWriter.write(new ProtocolMessage(ProtocolMessageType.Disconnect, 0, 0, getEmptyBuffer()));
 		}
 		this._recvAckCheck();
 	}
