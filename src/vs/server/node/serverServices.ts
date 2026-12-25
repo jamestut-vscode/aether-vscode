@@ -11,7 +11,7 @@ import * as path from '../../base/common/path.js';
 import { IURITransformer } from '../../base/common/uriIpc.js';
 import { getMachineId, getSqmMachineId, getDevDeviceId } from '../../base/node/id.js';
 import { Promises } from '../../base/node/pfs.js';
-import { ClientConnectionEvent, IMessagePassingProtocol, IPCServer, StaticRouter } from '../../base/parts/ipc/common/ipc.js';
+import { Client, ClientConnectionEvent, IClientRouter, IConnectionHub, IMessagePassingProtocol, IPCServer } from '../../base/parts/ipc/common/ipc.js';
 import { ProtocolConstants } from '../../base/parts/ipc/common/ipc.net.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { ConfigurationService } from '../../platform/configuration/common/configurationService.js';
@@ -137,7 +137,7 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 	socketServer.registerChannel(ExtensionHostDebugBroadcastChannel.ChannelName, new ExtensionHostDebugBroadcastChannel());
 
 	// TODO: @Sandy @Joao need dynamic context based router
-	const router = new StaticRouter<RemoteAgentConnectionContext>(ctx => ctx.clientId === 'renderer');
+	const router = new ConnectedRendererRouter();
 
 	// Files
 	const fileService = disposables.add(new FileService(logService));
@@ -366,6 +366,32 @@ function getUriTransformer(remoteAuthority: string): IURITransformer {
 	return _uriTransformerCache[remoteAuthority];
 }
 
+/**
+ * Routes calls to the newest window that is connected. Windows that lost their connection stay in the list until their
+ * grace time expires, and would not answer. They are only used when no window is connected, for when they come back.
+ */
+export class ConnectedRendererRouter implements IClientRouter<RemoteAgentConnectionContext> {
+
+	routeCall(hub: IConnectionHub<RemoteAgentConnectionContext>): Promise<Client<RemoteAgentConnectionContext>> {
+		return this._route(hub);
+	}
+
+	routeEvent(hub: IConnectionHub<RemoteAgentConnectionContext>): Promise<Client<RemoteAgentConnectionContext>> {
+		return this._route(hub);
+	}
+
+	private async _route(hub: IConnectionHub<RemoteAgentConnectionContext>): Promise<Client<RemoteAgentConnectionContext>> {
+		while (true) {
+			const renderers = hub.connections.filter(connection => connection.ctx.clientId === 'renderer');
+			const client = renderers.findLast(connection => connection.isConnected?.()) ?? renderers.at(-1);
+			if (client) {
+				return client;
+			}
+			await Event.toPromise(hub.onDidAddConnection);
+		}
+	}
+}
+
 export class SocketServer<TContext = string> extends IPCServer<TContext> {
 
 	private _onDidConnectEmitter: Emitter<ClientConnectionEvent>;
@@ -376,8 +402,8 @@ export class SocketServer<TContext = string> extends IPCServer<TContext> {
 		this._onDidConnectEmitter = emitter;
 	}
 
-	public acceptConnection(protocol: IMessagePassingProtocol, onDidClientDisconnect: Event<void>): void {
-		this._onDidConnectEmitter.fire({ protocol, onDidClientDisconnect });
+	public acceptConnection(protocol: IMessagePassingProtocol, onDidClientDisconnect: Event<void>, isConnected: () => boolean): void {
+		this._onDidConnectEmitter.fire({ protocol, onDidClientDisconnect, isConnected });
 	}
 }
 

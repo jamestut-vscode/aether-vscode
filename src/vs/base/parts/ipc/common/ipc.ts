@@ -128,6 +128,10 @@ export interface IChannelClient {
 
 export interface Client<TContext> {
 	readonly ctx: TContext;
+	/**
+	 * Whether the client can be reached now. Only set for clients that can reconnect.
+	 */
+	readonly isConnected?: () => boolean;
 }
 
 export interface IConnectionHub<TContext> {
@@ -811,6 +815,7 @@ export class ChannelClient implements IChannelClient, IDisposable {
 export interface ClientConnectionEvent {
 	protocol: IMessagePassingProtocol;
 	readonly onDidClientDisconnect: Event<void>;
+	readonly isConnected?: () => boolean;
 }
 
 interface Connection<TContext> extends Client<TContext> {
@@ -846,7 +851,7 @@ export class IPCServer<TContext = string> implements IChannelServer<TContext>, I
 	}
 
 	constructor(onDidClientConnect: Event<ClientConnectionEvent>, ipcLogger?: IIPCLogger | null, timeoutDelay?: number) {
-		this.disposables.add(onDidClientConnect(({ protocol, onDidClientDisconnect }) => {
+		this.disposables.add(onDidClientConnect(({ protocol, onDidClientDisconnect, isConnected }) => {
 			const onFirstMessage = Event.once(protocol.onMessage);
 
 			const connectionDisposables = new DisposableStore();
@@ -860,7 +865,7 @@ export class IPCServer<TContext = string> implements IChannelServer<TContext>, I
 
 				this.channels.forEach((channel, name) => channelServer.registerChannel(name, channel));
 
-				const connection: Connection<TContext> = { channelServer, channelClient, ctx };
+				const connection: Connection<TContext> = { channelServer, channelClient, ctx, isConnected };
 				this._connections.add(connection);
 				this._onDidAddConnection.fire(connection);
 
