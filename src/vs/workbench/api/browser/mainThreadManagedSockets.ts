@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { disposableTimeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../base/common/lifecycle.js';
@@ -12,6 +13,11 @@ import { ManagedRemoteConnection, RemoteConnectionType } from '../../../platform
 import { IRemoteSocketFactoryService, ISocketFactory } from '../../../platform/remote/common/remoteSocketFactoryService.js';
 import { IExtHostContext, extHostNamedCustomer } from '../../services/extensions/common/extHostCustomers.js';
 import { ExtHostContext, ExtHostManagedSocketsShape, MainContext, MainThreadManagedSocketsShape } from '../common/extHost.protocol.js';
+
+/**
+ * Longer than any caller waits for a socket. Without a limit, a transport that never answers would stay open.
+ */
+const CONNECT_TIMEOUT = 30 * 1000;
 
 @extHostNamedCustomer(MainContext.MainThreadManagedSockets)
 export class MainThreadManagedSockets extends Disposable implements MainThreadManagedSocketsShape {
@@ -52,10 +58,13 @@ export class MainThreadManagedSockets extends Disposable implements MainThreadMa
 						};
 						that._remoteSockets.set(socketId, half);
 
+						const timeout = disposableTimeout(() => that.$onDidManagedSocketClose(socketId, 'Time limit reached'), CONNECT_TIMEOUT);
 						MainThreadManagedSocket.connect(socketId, that._proxy, path, query, debugLabel, half)
+							.finally(() => timeout.dispose())
 							.then(
 								socket => {
-									store.add(Event.once(socket.onDidDispose)(() => that._remoteSockets.delete(socketId)));
+									// Not in the store, because the socket can outlive this factory
+									Event.once(socket.onDidDispose)(() => that._remoteSockets.delete(socketId));
 									resolve(socket);
 								},
 								err => {

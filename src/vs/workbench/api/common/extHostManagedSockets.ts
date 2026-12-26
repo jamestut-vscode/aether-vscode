@@ -40,12 +40,7 @@ export class ExtHostManagedSockets implements IExtHostManagedSockets {
 	}
 
 	setFactory(socketFactoryId: number, makeConnection: () => Thenable<vscode.ManagedMessagePassing>): void {
-		// Terminate all previous sockets
-		for (const socket of this._managedRemoteSockets.values()) {
-			// calling dispose() will lead to it removing itself from the map
-			socket.dispose();
-		}
-		// Unregister previous factory
+		// Unregister previous factory. Its sockets stay, because another connection may still use them.
 		if (this._factory) {
 			this._proxy.$unregisterSocketFactory(this._factory.socketFactoryId);
 		}
