@@ -545,6 +545,13 @@ export abstract class PersistentConnection extends Disposable {
 		this._instances.forEach(instance => instance._pauseSocketWriting());
 	}
 
+	/**
+	 * Lets all connections of this window that wait for their next reconnection attempt start it now.
+	 */
+	public static skipReconnectionWaits(): void {
+		this._instances.forEach(instance => instance._currentWait?.skipWait());
+	}
+
 	private static _permanentFailure: boolean = false;
 	private static _permanentFailureMillisSinceLastIncomingData: number = 0;
 	private static _permanentFailureAttempt: number = 0;
