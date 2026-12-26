@@ -45,7 +45,10 @@ class CompressedMessagePassing extends Disposable implements vscode.ManagedMessa
 	private _response: VSBuffer | undefined = VSBuffer.alloc(0);
 	/** Not set if the server refused the upgrade. The data is then passed on as it is. */
 	private _webSocket: WebSocketNodeSocket<ExtHostManagedSocket> | undefined;
+	/** The transport cannot take any more data. */
 	private _isTransportEnded = false;
+	/** The transport was ended by this side or has closed. */
+	private _isTransportClosed = false;
 
 	constructor(private readonly _transport: vscode.ManagedMessagePassing) {
 		super();
@@ -60,6 +63,7 @@ class CompressedMessagePassing extends Disposable implements vscode.ManagedMessa
 		}));
 		this._register(_transport.onDidClose(error => {
 			this._isTransportEnded = true;
+			this._isTransportClosed = true;
 			if (this._webSocket) {
 				this._half.onClose.fire({ type: SocketCloseEventType.NodeSocketCloseEvent, hadError: !!error, error });
 			} else {
@@ -136,8 +140,9 @@ class CompressedMessagePassing extends Disposable implements vscode.ManagedMessa
 	}
 
 	private _endTransport(): void {
-		if (!this._isTransportEnded) {
+		if (!this._isTransportClosed) {
 			this._isTransportEnded = true;
+			this._isTransportClosed = true;
 			this._transport.end();
 		}
 	}

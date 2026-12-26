@@ -76,7 +76,10 @@ export class ExtHostManagedSockets implements IExtHostManagedSockets {
 		disposable.add(toDisposable(() => this._managedRemoteSockets.delete(id)));
 		disposable.add(socket.onDidEnd(() => {
 			this._proxy.$onDidManagedSocketEnd(id);
+			// The window only reacts to the close, which the transport reports later or not at all
+			this._proxy.$onDidManagedSocketClose(id, undefined);
 			disposable.dispose();
+			socket.end();
 		}));
 		disposable.add(socket.onDidClose(e => {
 			this._proxy.$onDidManagedSocketClose(id, e?.stack ?? e?.message);
