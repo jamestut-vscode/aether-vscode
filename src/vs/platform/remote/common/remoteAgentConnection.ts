@@ -14,7 +14,7 @@ import * as performance from '../../../base/common/performance.js';
 import { StopWatch } from '../../../base/common/stopwatch.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { IIPCLogger } from '../../../base/parts/ipc/common/ipc.js';
-import { Client, ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
+import { Client, ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEvent, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
 import { ILogService } from '../../log/common/log.js';
 import { RemoteAgentConnectionContext } from './remoteAgentEnvironment.js';
 import { RemoteAuthorityResolverError, RemoteConnection } from './remoteAuthorityResolver.js';
@@ -158,18 +158,35 @@ class PromiseWithTimeout<T> {
 	}
 }
 
-function readOneControlMessage<T>(protocol: PersistentProtocol, timeoutCancellationToken: CancellationToken): Promise<T> {
+/**
+ * Waits for the reply to the ConnectionTypeRequest. The SignRequest that arrives before it is ignored.
+ *
+ * @param onReply Called before anything that was received after the reply is processed.
+ */
+function readHandshakeReply<T>(protocol: PersistentProtocol, timeoutCancellationToken: CancellationToken, onReply: () => void): Promise<T> {
 	const result = new PromiseWithTimeout<T>(timeoutCancellationToken);
 	result.registerDisposable(protocol.onControlMessage(raw => {
-		const msg: T = JSON.parse(raw.toString());
+		const msg = JSON.parse(raw.toString());
+		if (msg?.type === 'sign') {
+			return;
+		}
 		const error = getErrorFromMessage(msg);
 		if (error) {
 			result.reject(error);
 		} else {
+			onReply();
 			result.resolve(msg);
 		}
 	}));
+	result.registerDisposable(protocol.onSocketClose(e => result.reject(createSocketCloseError(e))));
+	// The handshake has its own time limit. Without a listener, a timeout would be kept and end the new connection later.
+	result.registerDisposable(protocol.onSocketTimeout(() => { }));
 	return result.promise;
+}
+
+function createSocketCloseError(e: SocketCloseEvent): Error {
+	const error = e?.type === SocketCloseEventType.NodeSocketCloseEvent ? e.error : undefined;
+	return error ?? new Error('The connection was closed during the handshake');
 }
 
 function createSocket<T extends RemoteConnection>(logService: ILogService, remoteSocketFactoryService: IRemoteSocketFactoryService, connectTo: T, path: string, query: string, debugConnectionType: string, debugLabel: string, timeoutCancellationToken: CancellationToken): Promise<ISocket> {
@@ -198,27 +215,15 @@ function createSocket<T extends RemoteConnection>(logService: ILogService, remot
 	return result.promise;
 }
 
-function raceWithTimeoutCancellation<T>(promise: Promise<T>, timeoutCancellationToken: CancellationToken): Promise<T> {
-	const result = new PromiseWithTimeout<T>(timeoutCancellationToken);
-	promise.then(
-		(res) => {
-			if (!result.didTimeout) {
-				result.resolve(res);
-			}
-		},
-		(err) => {
-			if (!result.didTimeout) {
-				result.reject(err);
-			}
-		}
-	);
-	return result.promise;
-}
-
-async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(options: ISimpleConnectionOptions<T>, connectionType: ConnectionType, args: any | undefined): Promise<{ protocol: PersistentProtocol; ownsProtocol: boolean }> {
+/**
+ * Sends the whole handshake at once, and then waits for the reply. The server also sends a SignRequest, but signing
+ * needs the `vsda` module, which neither side has.
+ */
+async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
+	const startTime = Date.now();
 	const logPrefix = connectLogPrefix(options, connectionType);
 
-	options.logService.trace(`${logPrefix} 1/6. invoking socketFactory.connect().`);
+	options.logService.trace(`${logPrefix} 1/5. invoking socketFactory.connect().`);
 
 	let timeoutCancellationToken: CancellationToken;
 
@@ -232,7 +237,7 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 		throw error;
 	}
 
-	options.logService.trace(`${logPrefix} 2/6. socketFactory.connect() was successful.`);
+	options.logService.trace(`${logPrefix} 2/5. socketFactory.connect() was successful.`);
 
 	let protocol: PersistentProtocol;
 	let ownsProtocol: boolean;
@@ -241,43 +246,22 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 		protocol = options.reconnectionProtocol;
 		ownsProtocol = false;
 	} else {
-		protocol = new PersistentProtocol({ socket });
+		// The server pipes the data of a tunnel as soon as it has replied, so a keep-alive message could end up in it
+		protocol = new PersistentProtocol({ socket, sendKeepAlive: connectionType !== ConnectionType.Tunnel });
 		ownsProtocol = true;
 	}
 
-	options.logService.trace(`${logPrefix} 3/6. sending AuthRequest control message.`);
-	timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
-	const message = await raceWithTimeoutCancellation(options.signService.createNewMessage(generateUuid()), timeoutCancellationToken);
-
+	options.logService.trace(`${logPrefix} 3/5. sending AuthRequest control message.`);
 	const authRequest: AuthRequest = {
 		type: 'auth',
 		auth: options.connectionToken || '00000000000000000000',
-		data: message.data
+		data: generateUuid()
 	};
 	protocol.sendControl(VSBuffer.fromString(JSON.stringify(authRequest)));
 
 	timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
 	try {
-		const msg = await readOneControlMessage<HandshakeMessage>(protocol, timeoutCancellationToken);
-
-		if (msg.type !== 'sign' || typeof msg.data !== 'string') {
-			const error: any = new Error('Unexpected handshake message');
-			error.code = 'VSCODE_CONNECTION_ERROR';
-			throw error;
-		}
-
-		options.logService.trace(`${logPrefix} 4/6. received SignRequest control message.`);
-
-		timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
-		const isValid = await raceWithTimeoutCancellation(options.signService.validate(message, msg.signedData), timeoutCancellationToken);
-		if (!isValid) {
-			const error: any = new Error('Refused to connect to unsupported server');
-			error.code = 'VSCODE_CONNECTION_ERROR';
-			throw error;
-		}
-
-		timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
-		const signed = await raceWithTimeoutCancellation(options.signService.sign(msg.data), timeoutCancellationToken);
+		const signed = authRequest.data;
 		const connTypeRequest: ConnectionTypeRequest = {
 			type: 'connectionType',
 			commit: options.commit,
@@ -288,10 +272,12 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 			connTypeRequest.args = args;
 		}
 
-		options.logService.trace(`${logPrefix} 5/6. sending ConnectionTypeRequest control message.`);
+		options.logService.trace(`${logPrefix} 4/5. sending ConnectionTypeRequest control message.`);
 		protocol.sendControl(VSBuffer.fromString(JSON.stringify(connTypeRequest)));
 
-		return { protocol, ownsProtocol };
+		const firstMessage = await readHandshakeReply<T>(protocol, timeoutCancellationToken, () => options.reconnectionProtocol?.endAcceptReconnection());
+		options.logService.trace(`${logPrefix} 5/5. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
+		return { protocol, firstMessage };
 
 	} catch (error) {
 		if (error && error.code === 'ETIMEDOUT') {
@@ -311,31 +297,6 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 
 interface IManagementConnectionResult {
 	protocol: PersistentProtocol;
-}
-
-async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
-	const startTime = Date.now();
-	const logPrefix = connectLogPrefix(options, connectionType);
-	const { protocol, ownsProtocol } = await connectToRemoteExtensionHostAgent(options, connectionType, args);
-	const timeoutCancellationToken: CancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
-	const result = new PromiseWithTimeout<{ protocol: PersistentProtocol; firstMessage: T }>(timeoutCancellationToken);
-	result.registerDisposable(protocol.onControlMessage(raw => {
-		const msg: T = JSON.parse(raw.toString());
-		const error = getErrorFromMessage(msg);
-		if (error) {
-			options.logService.error(`${logPrefix} received error control message when negotiating connection. Error:`);
-			options.logService.error(error);
-			if (ownsProtocol) {
-				safeDisposeProtocolAndSocket(protocol);
-			}
-			result.reject(error);
-		} else {
-			options.reconnectionProtocol?.endAcceptReconnection();
-			options.logService.trace(`${logPrefix} 6/6. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
-			result.resolve({ protocol, firstMessage: msg });
-		}
-	}));
-	return result.promise;
 }
 
 async function doConnectRemoteAgentManagement(options: ISimpleConnectionOptions): Promise<IManagementConnectionResult> {
@@ -371,7 +332,7 @@ async function doConnectRemoteAgentTunnel(options: ISimpleConnectionOptions, sta
 	const startTime = Date.now();
 	const logPrefix = connectLogPrefix(options, ConnectionType.Tunnel);
 	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Tunnel, startParams);
-	options.logService.trace(`${logPrefix} 6/6. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
+	options.logService.trace(`${logPrefix} 5/5. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
 	return protocol;
 }
 
