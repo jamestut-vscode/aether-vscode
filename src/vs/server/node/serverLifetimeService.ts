@@ -10,12 +10,10 @@ import { ILogService } from '../../platform/log/common/log.js';
 
 export const IServerLifetimeService = createDecorator<IServerLifetimeService>('serverLifetimeService');
 
-export const SHUTDOWN_TIMEOUT = 5 * 60 * 1000;
-
 /** Options controlling the auto-shutdown behaviour. */
 export interface IServerLifetimeOptions {
 	/** When `false` (default), the server never auto-shuts down. */
-	readonly enableAutoShutdown?: boolean;
+	readonly autoShutdownTimeout?: number;
 	/** When `true`, skip the 5-minute grace period on non-initial shutdowns. */
 	readonly shutdownWithoutDelay?: boolean;
 }
@@ -71,7 +69,7 @@ export class ServerLifetimeService extends Disposable implements IServerLifetime
 	) {
 		super();
 
-		if (this._options.enableAutoShutdown) {
+		if (this._options.autoShutdownTimeout) {
 			// Start initial shutdown timer (no clients connected yet)
 			this._scheduleShutdown(true);
 		}
@@ -113,7 +111,7 @@ export class ServerLifetimeService extends Disposable implements IServerLifetime
 
 			this._logService.debug(`ServerLifetime: consumer '${consumer}' inactive (total: ${this._totalCount})`);
 
-			if (this._totalCount === 0 && this._options.enableAutoShutdown) {
+			if (this._totalCount === 0 && this._options.autoShutdownTimeout) {
 				this._scheduleShutdown(false);
 			}
 		});
@@ -138,7 +136,7 @@ export class ServerLifetimeService extends Disposable implements IServerLifetime
 			this._shutdownTimer = setTimeout(() => {
 				this._shutdownTimer = undefined;
 				this._tryShutdown();
-			}, SHUTDOWN_TIMEOUT);
+			}, this._options.autoShutdownTimeout! * 1000);
 		}
 	}
 
@@ -161,7 +159,7 @@ export class ServerLifetimeService extends Disposable implements IServerLifetime
 			if (this._totalCount > 0 || generation !== this._shutdownGeneration) {
 				this._logService.info('ServerLifetime: consumer became active during shutdown, aborting exit');
 				this._onDidAbortShutdown.fire();
-				if (this._totalCount === 0 && this._options.enableAutoShutdown) {
+				if (this._totalCount === 0 && this._options.autoShutdownTimeout) {
 					this._scheduleShutdown(false);
 				}
 				return;

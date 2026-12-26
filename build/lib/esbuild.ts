@@ -16,7 +16,7 @@ export function getBootstrapEntryPointsForTarget(target: BuildTarget): string[] 
 			return ['main', 'mainImpl', 'cli', 'bootstrap-fork'];
 		case 'server':
 		case 'server-web':
-			return ['server-main', 'server-cli', 'bootstrap-fork'];
+			return ['server-main', 'server-cli', 'bootstrap-fork', 'server-launcher-main'];
 		case 'web':
 		case 'mobile':
 			return [];
