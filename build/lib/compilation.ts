@@ -121,7 +121,8 @@ export function compileTask(src: string, out: string): task.Task {
 		}
 
 		const compile = createCompile(src, { build: false, emitError: true, transpileOnly: { esbuild: true }, preserveEnglish: false });
-		const srcPipe = gulp.src(`${src}/**`, { base: `${src}` });
+		const srcPipe = gulp.src(`${src}/**`, { base: `${src}` })
+			.pipe(util.filter((f: File) => !/\/test\//.test(f.path)));
 		const generator = new MonacoGenerator(false);
 		if (src === 'src') {
 			generator.execute();
