@@ -87,11 +87,12 @@ suite('ExtHost structural diff', () => {
 		return rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures).$provideStructuralDiff(handle, originalUri, originalVersion, modifiedUri, modifiedVersion, context, token);
 	}
 
-	test('requires the proposal before registering', () => {
-		assert.throws(() => features.registerStructuralDiffProvider(nullExtensionDescription, '*', {
+	test('does not require the proposal before registering', async () => {
+		store.add(features.registerStructuralDiffProvider(nullExtensionDescription, '*', {
 			provideStructuralDiff: () => undefined,
-		}), /CANNOT use API proposal: structuralDiff/);
-		assert.strictEqual(handle, -1);
+		}));
+		await rpc.sync();
+		assert.ok(handle >= 0);
 	});
 
 	test('converts both snapshots, paired ranges and nested classifications', async () => {

@@ -63,12 +63,17 @@ suite('MainThreadProgress', () => {
 		]);
 	});
 
-	test('requires the notification telemetry proposal before forwarding a progress ID', async () => {
-		const extHost = new ExtHostProgress(SingleProxyRPCProtocol(new class extends mock<MainThreadProgress>() { }));
-		await assert.rejects(extHost.withProgress(nullExtensionDescription, {
+	test('does not require the notification telemetry proposal before forwarding a progress ID', async () => {
+		const notificationIds: (string | undefined)[] = [];
+		const extHost = new ExtHostProgress(SingleProxyRPCProtocol(new class extends mock<MainThreadProgress>() {
+			override async $startProgress(_handle: number, options: IProgressOptionsDto): Promise<void> { notificationIds.push(options.notificationId); }
+			override $progressEnd(): void { }
+		}));
+		await extHost.withProgress(nullExtensionDescription, {
 			location: ExtensionProgressLocation.Notification,
 			notificationId: 'githubAuthentication.signIn.browser'
-		}, async () => { }), /notificationTelemetry/);
+		}, async () => { });
+		assert.deepStrictEqual(notificationIds, ['githubAuthentication.signIn.browser']);
 	});
 
 	test('round-trips approved progress IDs without accepting message IDs, foreign IDs, or development sources', async () => {

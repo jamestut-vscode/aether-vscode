@@ -26,7 +26,7 @@ import { ExtHostMessageService } from '../../common/extHostMessageService.js';
 import { SingleProxyRPCProtocol } from '../common/testRPCProtocol.js';
 import { nullExtensionDescription } from '../../../services/extensions/common/extensions.js';
 import { NullLogService } from '../../../../platform/log/common/log.js';
-import { MainThreadMessageServiceShape } from '../../common/extHost.protocol.js';
+import { MainThreadMessageOptions, MainThreadMessageServiceShape } from '../../common/extHost.protocol.js';
 
 const emptyCommandService: ICommandService = {
 	_serviceBrand: undefined,
@@ -117,9 +117,16 @@ suite('ExtHostMessageService', function () {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
 	suite('notification telemetry', () => {
-		test('requires the notification telemetry proposal before forwarding an ID', () => {
-			const service = new ExtHostMessageService(SingleProxyRPCProtocol(new class extends mock<MainThreadMessageServiceShape>() { }), store.add(new NullLogService()));
-			assert.throws(() => service.showMessage(nullExtensionDescription, Severity.Info, 'private message', { notificationId: 'git.parentRepository' }, []), /notificationTelemetry/);
+		test('does not require the notification telemetry proposal before forwarding an ID', async () => {
+			const notificationIds: (string | undefined)[] = [];
+			const service = new ExtHostMessageService(SingleProxyRPCProtocol(new class extends mock<MainThreadMessageServiceShape>() {
+				override async $showMessage(_severity: Severity, _message: string, options: MainThreadMessageOptions): Promise<number | undefined> {
+					notificationIds.push(options.notificationId);
+					return undefined;
+				}
+			}), store.add(new NullLogService()));
+			await service.showMessage(nullExtensionDescription, Severity.Info, 'private message', { notificationId: 'git.parentRepository' }, []);
+			assert.deepStrictEqual(notificationIds, ['git.parentRepository']);
 		});
 
 		for (const { identifier, notificationId, expected } of [
