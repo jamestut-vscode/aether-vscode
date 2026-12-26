@@ -401,13 +401,20 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 
 			let isResolving: number = 0;
 			let isAcceptHandled = false;
-			this.currentFolder = resources.dirname(homedir);
+			this.currentFolder = homedir;
 			this.userEnteredPathSegment = '';
 			this.autoCompletePathSegment = '';
 
 			this.filePickBox.title = this.options.title;
-			this.filePickBox.value = this.pathFromUri(this.currentFolder, true);
-			this.filePickBox.valueSelection = [this.filePickBox.value.length, this.filePickBox.value.length];
+			// Set the final value and selection before the items load, so that they don't change while the user is typing.
+			this.filePickBox.value = this.trailing ? this.pathAppend(homedir, this.trailing) : this.pathFromUri(homedir, true);
+			if (!isSave && this.shouldSelectInitialValue()) {
+				this.filePickBox.valueSelection = [0, this.filePickBox.value.length];
+			} else if (this.trailing) {
+				this.filePickBox.valueSelection = [this.filePickBox.value.length - this.trailing.length, this.filePickBox.value.length - ext.length];
+			} else {
+				this.filePickBox.valueSelection = [this.filePickBox.value.length, this.filePickBox.value.length];
+			}
 
 			const doResolve = (uriOrUris: URI | URI[] | undefined) => {
 				if (uriOrUris) {
@@ -504,13 +511,6 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 			this.filePickBox.show();
 			this.contextKey.set(true);
 			this.updateItems(homedir, true, this.trailing).then(() => {
-				if (!isSave && this.shouldSelectInitialValue()) {
-					this.filePickBox.valueSelection = [0, this.filePickBox.value.length];
-				} else if (this.trailing) {
-					this.filePickBox.valueSelection = [this.filePickBox.value.length - this.trailing.length, this.filePickBox.value.length - ext.length];
-				} else {
-					this.filePickBox.valueSelection = [this.filePickBox.value.length, this.filePickBox.value.length];
-				}
 				this.busy = false;
 			});
 		});
@@ -807,11 +807,12 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 		// Either force the autocomplete, or the old value should be one smaller than the new value and match the new value.
 		if (itemBasename === '..') {
 			// Don't match on the up directory item ever.
+			const hadAutoComplete = !!this.autoCompletePathSegment;
 			this.userEnteredPathSegment = '';
 			this.autoCompletePathSegment = '';
 			this.activeItem = quickPickItem;
-			if (force) {
-				// clear any selected text
+			if (force && hadAutoComplete) {
+				// clear the text of the item that was active before, but not a file name that the dialog or the user selected
 				getActiveDocument().execCommand('insertText', false, '');
 			}
 			return false;
@@ -1048,6 +1049,7 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 		const wasDotDot = trailing === '..';
 		trailing = wasDotDot ? undefined : trailing;
 		const isSave = !!trailing;
+		const inputValue = this.filePickBox.value;
 		let result = false;
 
 		const updatingPromise = createCancelablePromise(async token => {
@@ -1078,15 +1080,16 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 				this.filePickBox.itemActivation = ItemActivation.NONE;
 				this.filePickBox.items = items;
 
-				// the user might have continued typing while we were updating. Only update the input box if it doesn't match the directory.
-				if (!equalsIgnoreCase(this.filePickBox.value, newValue) && (force || wasDotDot)) {
+				// the user might have continued typing while we were updating. Only update the input box if it doesn't match the directory and the user didn't change it.
+				const updateInput = !equalsIgnoreCase(this.filePickBox.value, newValue) && this.filePickBox.value === inputValue && (force || (wasDotDot && inputValue.endsWith('..')));
+				if (updateInput) {
 					this.filePickBox.valueSelection = [0, this.filePickBox.value.length];
 					this.insertText(newValue, newValue);
 				}
-				if (force && trailing && isSave) {
+				if (updateInput && force && trailing && isSave) {
 					// Keep the cursor position in front of the save as name.
 					this.filePickBox.valueSelection = [this.filePickBox.value.length - trailing.length, this.filePickBox.value.length - trailing.length];
-				} else if (!trailing) {
+				} else if (updateInput && !trailing) {
 					// If there is trailing, we don't move the cursor. If there is no trailing, cursor goes at the end.
 					this.filePickBox.valueSelection = [this.filePickBox.value.length, this.filePickBox.value.length];
 				}
