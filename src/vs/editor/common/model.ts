@@ -648,6 +648,7 @@ export interface ITextModelCreationOptions {
 	defaultEOL: DefaultEndOfLine;
 	isForSimpleWidget: boolean;
 	largeFileOptimizations: boolean;
+	largeFileSync: boolean;
 	bracketPairColorizationOptions: BracketPairColorizationOptions;
 }
 
