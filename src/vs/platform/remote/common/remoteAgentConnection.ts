@@ -554,6 +554,8 @@ export abstract class PersistentConnection extends Disposable {
 	private readonly _onDidStateChange = this._register(new Emitter<PersistentConnectionEvent>());
 	public readonly onDidStateChange = this._onDidStateChange.event;
 	private _connectionState = PersistentConnectionEventType.ConnectionGain;
+	private _currentWait: ReconnectionWaitEvent | undefined;
+	private _skipNextWait: boolean = false;
 
 	/** Whether the transport is currently connected, including for late subscribers. */
 	public get isConnected(): boolean {
@@ -607,6 +609,19 @@ export abstract class PersistentConnection extends Disposable {
 			const logPrefix = commonLogPrefix(this._connectionType, this.reconnectionToken, true);
 			this._options.logService.info(`${logPrefix} received socket timeout event (reason: ${e.reason}, unacknowledgedMsgCount: ${e.unacknowledgedMsgCount}, timeSinceOldestUnacknowledgedMsg: ${e.timeSinceOldestUnacknowledgedMsg}, timeSinceLastReceivedSomeData: ${e.timeSinceLastReceivedSomeData}).`);
 			this._beginReconnecting();
+		}));
+
+		// Added after the initial ConnectionGain, so that only a regained connection wakes the others
+		this._register(this.onDidStateChange(e => {
+			const skipWait = this._skipNextWait;
+			this._skipNextWait = false;
+			this._currentWait = e.type === PersistentConnectionEventType.ReconnectionWait ? e : undefined;
+			if (skipWait) {
+				this._currentWait?.skipWait();
+			}
+			if (e.type === PersistentConnectionEventType.ConnectionGain) {
+				PersistentConnection._instances.forEach(instance => instance._onOtherConnectionGain());
+			}
 		}));
 
 		PersistentConnection._instances.push(this);
@@ -747,6 +762,14 @@ export abstract class PersistentConnection extends Disposable {
 	private _gotoPermanentFailure(millisSinceLastIncomingData: number, attempt: number, handled: boolean): void {
 		this._fireStateChange(new ReconnectionPermanentFailureEvent(this.reconnectionToken, millisSinceLastIncomingData, attempt, handled));
 		safeDisposeProtocolAndSocket(this.protocol);
+	}
+
+	/**
+	 * The server can be reached again, so do not wait for the next attempt. If an attempt is running, this applies to the wait after it.
+	 */
+	private _onOtherConnectionGain(): void {
+		this._currentWait?.skipWait();
+		this._skipNextWait = this._connectionState === PersistentConnectionEventType.ReconnectionRunning;
 	}
 
 	private _pauseSocketWriting(): void {
