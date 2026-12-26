@@ -115,7 +115,7 @@ suite('TerminalClipboard', function () {
 		let pasted: string | undefined;
 		let mouseConfig: { middleClickBehavior: 'default' | 'paste' };
 		let modes: { bracketedPasteMode: boolean; mouseTrackingMode: RawXtermTerminal['modes']['mouseTrackingMode'] };
-		let options: { mouseEventsRequireAlt: boolean };
+		let options: { mouseEventsRequireAlt: boolean; allowMouseReporting?: boolean };
 		let xtermElement: HTMLElement;
 
 		setup(async () => {
@@ -189,6 +189,12 @@ suite('TerminalClipboard', function () {
 			const altTracked = release();
 			await press();
 			deepStrictEqual([tracked, local, altTracked, release({ altKey: true })], [false, true, false, true]);
+		});
+		(isLinux ? test : test.skip)('middle click keeps the native selection paste when mouse reporting is not allowed', async () => {
+			modes.mouseTrackingMode = 'vt200';
+			options.allowMouseReporting = false;
+			await press();
+			strictEqual(release(), true);
 		});
 		(isLinux ? test : test.skip)('a missed middle release does not cancel the next click outside the terminal', async () => {
 			modes.mouseTrackingMode = 'vt200';

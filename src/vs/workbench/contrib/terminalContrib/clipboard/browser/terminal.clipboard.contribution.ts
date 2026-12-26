@@ -149,7 +149,7 @@ export class TerminalClipboardContribution extends Disposable implements ITermin
 				const pasteClipboard = this._terminalConfigurationService.config.middleClickBehavior === 'paste';
 				if (isLinux) {
 					const raw = this._xterm?.raw;
-					const reportMouse = raw && raw.modes.mouseTrackingMode !== 'none' && isHTMLElement(event.target) && raw.element?.contains(event.target)
+					const reportMouse = raw && raw.options.allowMouseReporting !== false && raw.modes.mouseTrackingMode !== 'none' && isHTMLElement(event.target) && raw.element?.contains(event.target)
 						&& (raw.options.mouseEventsRequireAlt ? event.altKey : !event.shiftKey);
 					if (pasteClipboard || reportMouse) {
 						// xterm routes on press; Chromium pastes PRIMARY on release, possibly with different modifiers.
