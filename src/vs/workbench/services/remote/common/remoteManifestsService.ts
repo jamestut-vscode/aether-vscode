@@ -32,6 +32,11 @@ export interface IRemoteManifestsService {
 	 * `SendOnceServerChannel` for it.
 	 */
 	wrapChannel(channel: IChannel, command: string): IChannel;
+
+	/**
+	 * The JSON of the manifests in the last answer to a wrapped command, by their hashes.
+	 */
+	getLastManifests(command: string): ReadonlyMap<string, string>;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -52,6 +57,7 @@ export class RemoteManifestsService extends Disposable implements IRemoteManifes
 
 	/** What this window has received or been referred to. */
 	private readonly _used = new Set<string>();
+	private readonly _lastAnswers = new Map<string, readonly string[]>();
 	private readonly _client: SendOnceClient;
 	private readonly _saveScheduler = this._register(new RunOnceScheduler(() => this._save(), RemoteManifestsService.SAVE_DELAY));
 
@@ -66,7 +72,8 @@ export class RemoteManifestsService extends Disposable implements IRemoteManifes
 			authorityHash.update(environmentService.remoteAuthority);
 			this._file = joinPath(environmentService.cacheHome, 'CachedRemoteManifests', authorityHash.digest());
 		}
-		this._client = new SendOnceClient(this._load(), (_command, hashes) => {
+		this._client = new SendOnceClient(this._load(), (command, hashes) => {
+			this._lastAnswers.set(command, hashes);
 			hashes.forEach(hash => this._used.add(hash));
 			if (this._file) {
 				this._saveScheduler.schedule();
@@ -76,6 +83,10 @@ export class RemoteManifestsService extends Disposable implements IRemoteManifes
 
 	wrapChannel(channel: IChannel, command: string): IChannel {
 		return this._client.wrapChannel(channel, command);
+	}
+
+	getLastManifests(command: string): ReadonlyMap<string, string> {
+		return new Map(this._lastAnswers.get(command)?.map(hash => [hash, this._client.get(hash)!]));
 	}
 
 	private async _load(): Promise<void> {

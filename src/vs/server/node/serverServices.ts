@@ -61,6 +61,7 @@ import { ServerTelemetryChannel } from '../../platform/telemetry/common/remoteTe
 import { IServerTelemetryService, ServerNullTelemetryService, ServerTelemetryService } from '../../platform/telemetry/common/serverTelemetryService.js';
 import { RemoteTerminalChannel } from './remoteTerminalChannel.js';
 import { createURITransformer } from '../../base/common/uriTransformer.js';
+import { IScannedManifestsService, ScannedManifestsService } from './scannedManifestsService.js';
 import { ServerConnectionToken, ServerConnectionTokenType } from './serverConnectionToken.js';
 import { getRedactedServerParsedArgs, ServerEnvironmentService, ServerParsedArgs } from './serverEnvironmentService.js';
 import { REMOTE_TERMINAL_CHANNEL_NAME } from '../../workbench/contrib/terminal/common/remote/remoteTerminalChannel.js';
@@ -415,8 +416,10 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 		const remoteExtensionsScanner = new RemoteExtensionsScannerService(instantiationService.createInstance(ExtensionManagementCLI, productService.extensionsForceVersionByQuality ?? [], logService), environmentService, userDataProfilesService, extensionsScannerService, logService, extensionGalleryService, languagePackService, extensionManagementService);
 		const knownManifests = new WeakMap<RemoteAgentConnectionContext, Set<string>>();
 		const hashManifest = (content: string) => createHash('sha1').update(content).digest('hex');
+		const scannedManifests = new ScannedManifestsService();
+		services.set(IScannedManifestsService, scannedManifests);
 		const remoteExtensionsScannerChannel = new RemoteExtensionsScannerChannel(remoteExtensionsScanner, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority));
-		socketServer.registerChannel(RemoteExtensionsScannerChannelName, new SendOnceServerChannel(remoteExtensionsScannerChannel, 'scanExtensions', knownManifests, hashManifest));
+		socketServer.registerChannel(RemoteExtensionsScannerChannelName, new SendOnceServerChannel(remoteExtensionsScannerChannel, 'scanExtensions', knownManifests, hashManifest, (hash, content) => scannedManifests.add(hash, content)));
 
 		socketServer.registerChannel(NativeMcpDiscoveryHelperChannelName, instantiationService.createInstance(NativeMcpDiscoveryHelperChannel, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
 

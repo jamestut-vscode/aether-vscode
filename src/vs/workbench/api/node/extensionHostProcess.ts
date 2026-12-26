@@ -23,7 +23,8 @@ import { ExtensionHostMain, IExitFn } from '../common/extensionHostMain.js';
 import { IHostUtils } from '../common/extHostExtensionService.js';
 import { createURITransformer } from '../../../base/common/uriTransformer.js';
 import { ExtHostConnectionType, readExtHostConnection } from '../../services/extensions/common/extensionHostEnv.js';
-import { ExtensionHostExitCode, IExtHostReadyMessage, IExtHostReduceGraceTimeMessage, IExtHostSocketMessage, IExtensionHostInitData, MessageType, createMessageOfType, isMessageOfType } from '../../services/extensions/common/extensionHostProtocol.js';
+import { ExtensionHostExitCode, IExtHostGetManifestsMessage, IExtHostManifestsMessage, IExtHostReadyMessage, IExtHostReduceGraceTimeMessage, IExtHostSocketMessage, IExtensionHostInitData, MessageType, createMessageOfType, isMessageOfType } from '../../services/extensions/common/extensionHostProtocol.js';
+import { resolveExtensionReferences } from '../../services/extensions/common/extensionReferences.js';
 import { IDisposable } from '../../../base/common/lifecycle.js';
 import '../common/extHost.common.services.js';
 import './extHost.node.services.js';
@@ -336,14 +337,46 @@ async function createExtHostProtocol(): Promise<IMessagePassingProtocol> {
 	};
 }
 
+/**
+ * Gets manifests from the server process that has started this extension host.
+ */
+function getManifestsFromServer(hashes: string[]): Promise<Record<string, string>> {
+	return new Promise(resolve => {
+		const done = (manifests: Record<string, string>) => {
+			clearTimeout(timer);
+			process.removeListener('message', listener);
+			resolve(manifests);
+		};
+		const listener = (msg: IExtHostManifestsMessage) => {
+			if (msg?.type === 'VSCODE_EXTHOST_IPC_MANIFESTS') {
+				done(msg.manifests);
+			}
+		};
+		const timer = setTimeout(() => done({}), 5000);
+		process.on('message', listener);
+		const req: IExtHostGetManifestsMessage = { type: 'VSCODE_EXTHOST_IPC_GET_MANIFESTS', hashes };
+		process.send?.(req);
+	});
+}
+
+async function readInitData(protocol: IMessagePassingProtocol, raw: VSBuffer): Promise<IExtensionHostInitData> {
+	const initData = <IExtensionHostInitData>JSON.parse(raw.toString());
+	if (await resolveExtensionReferences(initData, getManifestsFromServer)) {
+		return initData;
+	}
+	const complete = Event.toPromise(protocol.onMessage);
+	protocol.send(createMessageOfType(MessageType.NeedsCompleteInitData));
+	return JSON.parse((await complete).toString());
+}
+
 function connectToRenderer(protocol: IMessagePassingProtocol): Promise<IRendererConnection> {
 	return new Promise<IRendererConnection>((c) => {
 
 		// Listen init data message
-		const first = protocol.onMessage(raw => {
+		const first = protocol.onMessage(async raw => {
 			first.dispose();
 
-			const initData = <IExtensionHostInitData>JSON.parse(raw.toString());
+			const initData = await readInitData(protocol, raw);
 
 			const rendererCommit = initData.commit;
 			const myCommit = product.commit;
