@@ -13,8 +13,8 @@ import { RemoteAuthorities } from '../../../base/common/network.js';
 import * as performance from '../../../base/common/performance.js';
 import { StopWatch } from '../../../base/common/stopwatch.js';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { IIPCLogger } from '../../../base/parts/ipc/common/ipc.js';
-import { Client, ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEvent, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
+import { IIPCLogger, IMessagePassingProtocol, IPCClient } from '../../../base/parts/ipc/common/ipc.js';
+import { ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEvent, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
 import { ILogService } from '../../log/common/log.js';
 import { RemoteAgentConnectionContext } from './remoteAgentEnvironment.js';
 import { RemoteAuthorityResolverError, RemoteConnection } from './remoteAuthorityResolver.js';
@@ -218,8 +218,10 @@ function createSocket<T extends RemoteConnection>(logService: ILogService, remot
 /**
  * Sends the whole handshake at once, and then waits for the reply. The server also sends a SignRequest, but signing
  * needs the `vsda` module, which neither side has.
+ *
+ * @param messages Sent right behind the handshake.
  */
-async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
+async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined, messages?: EarlyMessages): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
 	const startTime = Date.now();
 	const logPrefix = connectLogPrefix(options, connectionType);
 
@@ -274,12 +276,17 @@ async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: IS
 
 		options.logService.trace(`${logPrefix} 4/5. sending ConnectionTypeRequest control message.`);
 		protocol.sendControl(VSBuffer.fromString(JSON.stringify(connTypeRequest)));
+		messages?.attach(protocol);
 
-		const firstMessage = await readHandshakeReply<T>(protocol, timeoutCancellationToken, () => options.reconnectionProtocol?.endAcceptReconnection());
+		const firstMessage = await readHandshakeReply<T>(protocol, timeoutCancellationToken, () => {
+			options.reconnectionProtocol?.endAcceptReconnection();
+			messages?.setDelivered();
+		});
 		options.logService.trace(`${logPrefix} 5/5. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
 		return { protocol, firstMessage };
 
 	} catch (error) {
+		messages?.detach();
 		if (error && error.code === 'ETIMEDOUT') {
 			options.logService.error(`${logPrefix} the handshake timed out. Error:`);
 			options.logService.error(error);
@@ -295,12 +302,48 @@ async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: IS
 	}
 }
 
+/**
+ * Lets an IPC client be used before its connection exists. Keeps what is sent until a handshake has succeeded, because
+ * the server drops it when it refuses the handshake, and sends it again with the next attempt.
+ */
+class EarlyMessages implements IMessagePassingProtocol {
+
+	private readonly _onMessage = new Emitter<VSBuffer>();
+	readonly onMessage = this._onMessage.event;
+
+	private _listener: IDisposable | undefined;
+	private _protocol: PersistentProtocol | undefined;
+	private _undelivered: VSBuffer[] | undefined = [];
+
+	send(buffer: VSBuffer): void {
+		this._undelivered?.push(buffer);
+		this._protocol?.send(buffer);
+	}
+
+	attach(protocol: PersistentProtocol): void {
+		this._protocol = protocol;
+		this._listener = protocol.onMessage(message => this._onMessage.fire(message));
+		this._undelivered?.forEach(buffer => protocol.send(buffer));
+	}
+
+	detach(): void {
+		this._protocol = undefined;
+		this._listener?.dispose();
+		this._listener = undefined;
+	}
+
+	/** From now on, the protocol takes care that nothing gets lost. */
+	setDelivered(): void {
+		this._undelivered = undefined;
+	}
+}
+
 interface IManagementConnectionResult {
 	protocol: PersistentProtocol;
 }
 
-async function doConnectRemoteAgentManagement(options: ISimpleConnectionOptions): Promise<IManagementConnectionResult> {
-	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Management, undefined);
+async function doConnectRemoteAgentManagement(options: ISimpleConnectionOptions, messages?: EarlyMessages): Promise<IManagementConnectionResult> {
+	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Management, undefined, messages);
 	return { protocol };
 }
 
@@ -370,14 +413,22 @@ export interface IAddressProvider<T extends RemoteConnection = RemoteConnection>
 	getAddress(): Promise<IAddress<T>>;
 }
 
-export async function connectRemoteAgentManagement(options: IConnectionOptions, remoteAuthority: string, clientId: string): Promise<ManagementPersistentConnection> {
-	return createInitialConnection(
+/**
+ * The client can be used right away. Its requests are sent together with the handshake. They stay unanswered if the
+ * connection fails.
+ */
+export function connectRemoteAgentManagement(options: IConnectionOptions, remoteAuthority: string, clientId: string): { client: IPCClient<RemoteAgentConnectionContext>; connection: Promise<ManagementPersistentConnection> } {
+	const messages = new EarlyMessages();
+	const client = new IPCClient<RemoteAgentConnectionContext>(messages, { remoteAuthority, clientId }, options.ipcLogger, /*waitForServer*/false);
+	const connection = createInitialConnection(
 		options,
 		async (simpleOptions) => {
-			const { protocol } = await doConnectRemoteAgentManagement(simpleOptions);
-			return new ManagementPersistentConnection(options, remoteAuthority, clientId, simpleOptions.reconnectionToken, protocol);
+			const { protocol } = await doConnectRemoteAgentManagement(simpleOptions, messages);
+			return new ManagementPersistentConnection(options, simpleOptions.reconnectionToken, protocol, client);
 		}
 	);
+	connection.catch(() => messages.setDelivered()); // there is no next attempt
+	return { client, connection };
 }
 
 export async function connectRemoteAgentExtensionHost(options: IConnectionOptions, startArguments: IRemoteExtensionHostStartParams): Promise<ExtensionHostPersistentConnection> {
@@ -749,14 +800,17 @@ export abstract class PersistentConnection extends Disposable {
 
 export class ManagementPersistentConnection extends PersistentConnection {
 
-	public readonly client: Client<RemoteAgentConnectionContext>;
-
-	constructor(options: IConnectionOptions, remoteAuthority: string, clientId: string, reconnectionToken: string, protocol: PersistentProtocol) {
+	constructor(options: IConnectionOptions, reconnectionToken: string, protocol: PersistentProtocol, public readonly client: IPCClient<RemoteAgentConnectionContext>) {
 		super(ConnectionType.Management, options, reconnectionToken, protocol, /*reconnectionFailureIsFatal*/true);
-		this.client = this._register(new Client<RemoteAgentConnectionContext>(protocol, {
-			remoteAuthority: remoteAuthority,
-			clientId: clientId
-		}, options.ipcLogger));
+		this._register(toDisposable(() => {
+			client.dispose();
+			const socket = protocol.getSocket();
+			// should be sent gracefully with a .flush(), but try to send it out as a
+			// last resort here if nothing else:
+			protocol.sendDisconnect();
+			protocol.dispose();
+			socket.end();
+		}));
 	}
 
 	protected async _reconnect(options: ISimpleConnectionOptions): Promise<void> {
