@@ -26,6 +26,16 @@ export const makeRawSocketHeaders = (path: string, query: string, deubgLabel: st
 	return headers.join('\r\n') + '\r\n\r\n';
 };
 
+/**
+ * Changes a request of {@link makeRawSocketHeaders} to use WebSocket frames, and offers to compress them.
+ */
+export function offerWebSocketCompression(request: VSBuffer): VSBuffer {
+	return VSBuffer.fromString(request.toString().replace(
+		'&skipWebSocketFrames=true HTTP/1.1\r\n',
+		'&skipWebSocketFrames=false HTTP/1.1\r\nSec-WebSocket-Extensions: permessage-deflate\r\n'
+	));
+}
+
 export const socketRawEndHeaderSequence = VSBuffer.fromString('\r\n\r\n');
 
 export interface RemoteSocketHalf {
