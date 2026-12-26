@@ -142,7 +142,7 @@ suite('RemoteAgentConnection', () => {
 			};
 
 			const connection = disposables.add(new TestPersistentConnection(options, protocol));
-			connection.updateGraceTime(12000); // 12s, in 1s increments as required by ProcessTimeRunOnceScheduler
+			connection.updateGraceTime(40000); // 40s, in 1s increments as required by ProcessTimeRunOnceScheduler
 
 			let permanentFailure = false;
 			disposables.add(connection.onDidStateChange(e => {
@@ -167,13 +167,13 @@ suite('RemoteAgentConnection', () => {
 			// simulate a laptop going to sleep / a big wall-clock jump, without any process time passing
 			clock.setSystemTime(Date.now() + 8 * 60 * 60 * 1000);
 
-			// attempt 2: waits another 5s (total process time so far: 10s, still < 12s grace period)
-			await clock.tickAsync(5000);
+			// attempt 2: waits another 30s (total process time so far: 35s, still < 40s grace period)
+			await clock.tickAsync(30000);
 			assert.strictEqual(connection.reconnectAttempts, 3);
 			assert.strictEqual(permanentFailure, false, 'must not expire the grace period because of a wall-clock jump');
 
-			// attempt 3: waits 10s (total process time: 20s, past the 12s grace period), gives up for good
-			await clock.tickAsync(10000);
+			// attempt 3: waits 60s (total process time: 95s, past the 40s grace period), gives up for good
+			await clock.tickAsync(60000);
 			assert.strictEqual(connection.reconnectAttempts, 4);
 			assert.strictEqual(permanentFailure, true);
 			assert.strictEqual(connection.isConnected, false);
