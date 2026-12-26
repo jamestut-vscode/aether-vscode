@@ -33,6 +33,8 @@ import { IExtHostAuthentication } from '../common/extHostAuthentication.js';
 import { NodeExtHostAuthentication } from './extHostAuthentication.js';
 import { IExtHostBrowserTunnelProxy } from '../common/extHostBrowserTunnelProxy.js';
 import { NodeExtHostBrowserTunnelProxy } from './extHostBrowserTunnelProxy.js';
+import { IExtHostManagedSockets } from '../common/extHostManagedSockets.js';
+import { NodeExtHostManagedSockets } from './extHostManagedSockets.js';
 
 // #########################################################################
 // ###                                                                   ###
@@ -56,3 +58,4 @@ registerSingleton(IExtHostTunnelService, NodeExtHostTunnelService, Instantiation
 registerSingleton(IExtHostVariableResolverProvider, NodeExtHostVariableResolverProviderService, InstantiationType.Eager);
 registerSingleton(IExtHostMpcService, NodeExtHostMpcService, InstantiationType.Eager);
 registerSingleton(IExtHostBrowserTunnelProxy, NodeExtHostBrowserTunnelProxy, InstantiationType.Eager);
+registerSingleton(IExtHostManagedSockets, NodeExtHostManagedSockets, InstantiationType.Eager);
