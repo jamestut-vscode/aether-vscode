@@ -86,7 +86,24 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
 		let workspaces: Array<IRecentFolder | IRecentWorkspace> = [];
 		let files: IRecentFile[] = [];
 
-		for (const recent of recentToAdd) {
+		function stripRemoteFromUri(uri: URI): URI {
+			return URI.from({ scheme: 'file', path: uri.path });
+		}
+
+		function stripRemoteFromRecent(recent: IRecent): IRecent {
+			if (isRecentWorkspace(recent)) {
+				const wsConfig = { ...recent.workspace };
+				wsConfig.configPath = stripRemoteFromUri(wsConfig.configPath);
+				return { label: recent.label, workspace: wsConfig };
+			} else if (isRecentFolder(recent)) {
+				return { label: recent.label, folderUri: stripRemoteFromUri(recent.folderUri) };
+			} else {
+				return { label: recent.label, fileUri: stripRemoteFromUri(recent.fileUri) };
+			}
+		}
+
+		for (const recentUnstripped of recentToAdd) {
+			const recent = stripRemoteFromRecent(recentUnstripped);
 
 			// Workspace
 			if (isRecentWorkspace(recent)) {
