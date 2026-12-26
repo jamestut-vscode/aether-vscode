@@ -871,6 +871,18 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			resetLayout: Boolean(this.layoutOptions?.resetLayout)
 		});
 
+		// Start with the side bars and the panel hidden, unless the window was reloaded.
+		// The editor area is hidden while the panel or the secondary side bar is maximized, so show it again,
+		// unless it is hidden for the chat part, which this leaves as it is.
+		if (lifecycleService.startupKind !== StartupKind.ReloadedWindow) {
+			this.stateModel.setRuntimeValue(LayoutStateKeys.SIDEBAR_HIDDEN, true);
+			this.stateModel.setRuntimeValue(LayoutStateKeys.PANEL_HIDDEN, true);
+			this.stateModel.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN, true);
+			this.stateModel.setRuntimeValue(LayoutStateKeys.EDITOR_HIDDEN, this.stateModel.getRuntimeValue(LayoutStateKeys.EDITOR_HIDDEN_BY_CHAT));
+			this.stateModel.setRuntimeValue(LayoutStateKeys.PANEL_WAS_LAST_MAXIMIZED, false);
+			this.stateModel.setRuntimeValue(LayoutStateKeys.AUXILIARYBAR_WAS_LAST_MAXIMIZED, false);
+		}
+
 		this._register(this.stateModel.onDidChangeState(change => this.onDidChangeLayoutState(change)));
 
 		// Layout Initialization State
@@ -1843,17 +1855,22 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 			this.stateModel.setInitializationValue(LayoutStateKeys.SIDEBAR_SIZE, sideBarSize as number);
 
 			// Panel Size
+			const panelHorizontal = isHorizontal(this.stateModel.getRuntimeValue(LayoutStateKeys.PANEL_POSITION));
 			const panelSize = this.stateModel.getRuntimeValue(LayoutStateKeys.PANEL_HIDDEN)
 				? this.workbenchGrid.getViewCachedVisibleSize(this.panelPartView)
-				: isHorizontal(this.stateModel.getRuntimeValue(LayoutStateKeys.PANEL_POSITION))
-					? this.workbenchGrid.getViewSize(this.panelPartView).height
-					: this.workbenchGrid.getViewSize(this.panelPartView).width;
+				: this.isPanelMaximized()
+					? this.stateModel.getRuntimeValue(panelHorizontal ? LayoutStateKeys.PANEL_LAST_NON_MAXIMIZED_HEIGHT : LayoutStateKeys.PANEL_LAST_NON_MAXIMIZED_WIDTH)
+					: panelHorizontal
+						? this.workbenchGrid.getViewSize(this.panelPartView).height
+						: this.workbenchGrid.getViewSize(this.panelPartView).width;
 			this.stateModel.setInitializationValue(LayoutStateKeys.PANEL_SIZE, panelSize as number);
 
 			// Auxiliary Bar Size
-			const auxiliaryBarSize = this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN)
-				? this.workbenchGrid.getViewCachedVisibleSize(this.auxiliaryBarPartView)
-				: this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).width;
+			const auxiliaryBarSize = this.isAuxiliaryBarMaximized()
+				? this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_LAST_NON_MAXIMIZED_SIZE)
+				: this.stateModel.getRuntimeValue(LayoutStateKeys.AUXILIARYBAR_HIDDEN)
+					? this.workbenchGrid.getViewCachedVisibleSize(this.auxiliaryBarPartView)
+					: this.workbenchGrid.getViewSize(this.auxiliaryBarPartView).width;
 			this.stateModel.setInitializationValue(LayoutStateKeys.AUXILIARYBAR_SIZE, auxiliaryBarSize as number);
 
 			this.stateModel.save(true, true);
