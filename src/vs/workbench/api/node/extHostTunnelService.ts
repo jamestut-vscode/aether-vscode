@@ -330,7 +330,7 @@ export class NodeExtHostTunnelService extends ExtHostTunnelService {
 		return async (tunnelOptions) => {
 			const t = new NodeRemoteTunnel(
 				{
-					commit: this.initData.commit,
+					ipcVersion: this.initData.ipcVersion,
 					quality: this.initData.quality,
 					logService: this.logService,
 					ipcLogger: null,

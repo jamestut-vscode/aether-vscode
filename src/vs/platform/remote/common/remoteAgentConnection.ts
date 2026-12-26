@@ -54,7 +54,7 @@ export interface SignRequest {
 
 export interface ConnectionTypeRequest {
 	type: 'connectionType';
-	commit?: string;
+	ipcVersion: string;
 	signedData: string;
 	desiredConnectionType?: ConnectionType;
 	args?: any;
@@ -73,7 +73,7 @@ export type HandshakeMessage = AuthRequest | SignRequest | ConnectionTypeRequest
 
 
 interface ISimpleConnectionOptions<T extends RemoteConnection = RemoteConnection> {
-	commit: string | undefined;
+	ipcVersion: string;
 	quality: string | undefined;
 	connectTo: T;
 	connectionToken: string | undefined;
@@ -283,7 +283,7 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 		const signed = await raceWithTimeoutCancellation(options.signService.sign(msg.data), timeoutCancellationToken);
 		const connTypeRequest: ConnectionTypeRequest = {
 			type: 'connectionType',
-			commit: options.commit,
+			ipcVersion: options.ipcVersion,
 			signedData: signed,
 			desiredConnectionType: connectionType
 		};
@@ -378,7 +378,7 @@ async function doConnectRemoteAgentTunnel(options: ISimpleConnectionOptions, sta
 }
 
 export interface IConnectionOptions<T extends RemoteConnection = RemoteConnection> {
-	commit: string | undefined;
+	ipcVersion: string;
 	quality: string | undefined;
 	addressProvider: IAddressProvider<T>;
 	remoteSocketFactoryService: IRemoteSocketFactoryService;
@@ -390,7 +390,7 @@ export interface IConnectionOptions<T extends RemoteConnection = RemoteConnectio
 async function resolveConnectionOptions<T extends RemoteConnection>(options: IConnectionOptions<T>, reconnectionToken: string, reconnectionProtocol: PersistentProtocol | null): Promise<ISimpleConnectionOptions<T>> {
 	const { connectTo, connectionToken } = await options.addressProvider.getAddress();
 	return {
-		commit: options.commit,
+		ipcVersion: options.ipcVersion,
 		quality: options.quality,
 		connectTo,
 		connectionToken: connectionToken,
