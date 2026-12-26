@@ -17,6 +17,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { ChatContextKeys } from '../../chat/common/actions/chatContextKeys.js';
 import { IAiToolUsageService } from '../common/aiToolUsage.js';
 import { renderAiToolUsageReport } from './aiToolUsageReport.js';
 import { AiToolUsageService } from './aiToolUsageService.js';
@@ -55,6 +56,7 @@ registerAction2(class ShowAiToolUsageProfileAction extends Action2 {
 			title: localize2('showAiToolUsageProfile', "Show AI Tool Usage Profile"),
 			category: Categories.Developer,
 			f1: true,
+			precondition: ChatContextKeys.enabled,
 		});
 	}
 

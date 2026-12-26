@@ -28,7 +28,6 @@ import { AgentHostStateManager, IAgentHostStateManager } from './agentHostStateM
 import { IAgentConfigurationService, seedMultipleChatProvidersFromEnvironment } from './agentConfigurationService.js';
 import { IAgentHostCompletions } from './agentHostCompletions.js';
 import { IAgentHostClientConnectionService } from './agentHostClientConnectionService.js';
-import { CopilotAgent } from './copilot/copilotAgent.js';
 import { ClaudeAgent } from './claude/claudeAgent.js';
 import { ClaudeSdkPackage } from './claude/claudeAgentSdkService.js';
 import { CodexAgent } from './codex/codexAgent.js';
@@ -81,7 +80,7 @@ import { AgentHostReplacedExitCode, AgentHostRestartRequestedExitCode, AgentHost
 import { AgentHostExitHeartbeat } from './agentHostExitHeartbeat.js';
 
 // Entry point for the agent host utility process.
-// Sets up IPC, logging, and registers agent providers (Copilot).
+// Sets up IPC, logging, and registers agent providers.
 // When VSCODE_AGENT_HOST_PORT or VSCODE_AGENT_HOST_SOCKET_PATH env vars
 // are set, also starts a WebSocket server for external clients.
 
@@ -246,7 +245,6 @@ async function startAgentHost(): Promise<void> {
 			}, heartbeat => parentPort.postMessage(toAgentHostHeartbeatMessage(heartbeat)), { heapLimitBytes: getHeapStatistics().heap_size_limit }));
 		}
 		markStartupPhase('providers');
-		providerService.registerProvider(instantiationService.createInstance(CopilotAgent, hostLaunchKind === AgentHostLaunchKind.VSCodeMainProcess));
 		// Claude and Codex providers are gated on two things:
 		//  1. The user-facing enable toggle (`chat.agentHost.<x>Agent.enabled`,
 		//     forwarded as an env var by the starters). Claude defaults to on.

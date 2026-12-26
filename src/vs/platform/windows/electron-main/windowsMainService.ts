@@ -25,6 +25,7 @@ import { URI } from '../../../base/common/uri.js';
 import { getNLSLanguage, getNLSMessages, localize } from '../../../nls.js';
 import { IBackupMainService } from '../../backup/electron-main/backup.js';
 import { IEmptyWindowBackupInfo } from '../../backup/node/backup.js';
+import { isAgentsWindowEnabled } from '../../chat/common/chatSettings.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { IDialogMainService } from '../../dialogs/electron-main/dialogMainService.js';
 import { NativeParsedArgs } from '../../environment/common/argv.js';
@@ -304,6 +305,10 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	async openAgentsWindow(openConfig: IOpenConfiguration, folderUri?: URI, reveal?: URI | 'new', source?: AgentsWindowOpenSource, folderUriIsDefault = false, draft?: IAgentsWindowDraft, onboardingSessionResource?: URI, revealRemoteAuthority?: string, workspace?: IAgentsWindowWorkspace): Promise<ICodeWindow[]> {
 		this.logService.trace('windowsManager#openAgentsWindow');
 
+		if (!isAgentsWindowEnabled()) {
+			return this.openInsteadOfAgentsWindow(openConfig);
+		}
+
 		const existingWindows = this.getWindows();
 		folderUri = await resolveAgentsWindowFolder(openConfig, folderUri, reveal === 'new' ? undefined : reveal, source, cli => this.doExtractPathsFromCLI(cli));
 
@@ -315,6 +320,30 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		}
 
 		return windows;
+	}
+
+	/**
+	 * Does what a start without arguments does, for a request to open the Agents window, which is not
+	 * included. A running instance never reloads or replaces one of its windows for it.
+	 */
+	private async openInsteadOfAgentsWindow(openConfig: IOpenConfiguration): Promise<ICodeWindow[]> {
+		this.logAgentsWindowBlocked();
+
+		if (openConfig.initialStartup) {
+			return this.doOpenConfig(openConfig, true);
+		}
+
+		const lastActive = this.doGetLastActiveWindow(this.getWindows().filter(window => !window.config?.isSessionsWindow));
+		if (lastActive) {
+			this.openExistingWindow(lastActive, openConfig);
+			return [lastActive];
+		}
+
+		return this.doOpenConfig({ ...openConfig, urisToOpen: undefined, forceEmpty: true }, true);
+	}
+
+	private logAgentsWindowBlocked(): void {
+		this.logService.info('windowsManager Not opening the Agents window, because it is not included');
 	}
 
 	private async ensureAgentsWindow(openConfig: IOpenConfiguration): Promise<IOpenConfiguration> {
@@ -343,6 +372,10 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	}
 
 	async open(openConfig: IOpenConfiguration): Promise<ICodeWindow[]> {
+		return this.doOpenConfig(openConfig);
+	}
+
+	private async doOpenConfig(openConfig: IOpenConfiguration, agentsWindowBlocked = false): Promise<ICodeWindow[]> {
 		this.logService.trace('windowsManager#open');
 
 		// Make sure addMode/removeMode is only enabled if we have an active window
@@ -402,8 +435,21 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		}
 
 		// Identify things to open from open config
-		const { pathsToOpen, requestedPaths } = await this.getPathsToOpen(openConfig);
-		this.logService.trace('windowsManager#open pathsToOpen', pathsToOpen);
+		const { pathsToOpen: allPathsToOpen, requestedPaths } = await this.getPathsToOpen(openConfig);
+		this.logService.trace('windowsManager#open pathsToOpen', allPathsToOpen);
+
+		// The Agents window can also come from the last session, a recent entry or the path of its workspace
+		const pathsToOpen = isAgentsWindowEnabled() ? allPathsToOpen : allPathsToOpen.filter(path => !isWorkspacePathToOpen(path) || !isEqual(path.workspace.configPath, this.environmentMainService.agentSessionsWorkspace));
+		if (pathsToOpen.length < allPathsToOpen.length) {
+			if (pathsToOpen.length === 0 && !openConfig.initialStartup) {
+				return this.openInsteadOfAgentsWindow(openConfig);
+			}
+			if (!agentsWindowBlocked) {
+				this.logAgentsWindowBlocked();
+			}
+			maybeOpenEmptyWindow = pathsToOpen.length === 0;
+		}
+
 		for (const path of pathsToOpen) {
 			if (isSingleFolderWorkspacePathToOpen(path)) {
 				if (openConfig.addMode) {

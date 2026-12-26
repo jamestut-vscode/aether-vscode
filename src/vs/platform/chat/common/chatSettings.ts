@@ -4,6 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 export const ChatAIDisabledSettingId = 'chat.disableAIFeatures';
+
+/**
+ * Whether the Agents window may open, for the main process. It never may, because the desktop build does not include it.
+ */
+export function isAgentsWindowEnabled(): boolean {
+	return false;
+}
+
 export const AGENTS_WINDOW_TITLE_BAR_ICONS_SETTING = 'chat.agentsWindowTitleBarIcons.enabled';
 export const AGENTS_WINDOW_SWITCHER_EXPAND_ON_HOVER_TREATMENT = 'sessionsOpenInEditorTitleBarExpandOnHover';
 
