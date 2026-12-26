@@ -728,13 +728,13 @@ class VisibleProgress {
 		}
 	}
 
-	public report(message?: string) {
+	public report(message?: string, increment?: number) {
 		if (message) {
 			this._lastReport = message;
 		}
 
 		if (this._lastReport && this._currentProgress) {
-			this._currentProgress.report({ message: this._lastReport });
+			this._currentProgress.report({ message: this._lastReport, increment });
 		}
 	}
 
@@ -753,30 +753,41 @@ class VisibleProgress {
 
 class ReconnectionTimer implements IDisposable {
 	private readonly _parent: VisibleProgress;
+	private readonly _startTime: number;
 	private readonly _completionTime: number;
 	private readonly _renderInterval: IDisposable;
+	private _reportedPercentage: number;
 
 	constructor(parent: VisibleProgress, completionTime: number) {
 		this._parent = parent;
+		this._startTime = Date.now();
 		this._completionTime = completionTime;
-		this._renderInterval = dom.disposableWindowInterval(mainWindow, () => this._render(), 1000);
-		this._render();
+		this._reportedPercentage = 0;
+		this._renderInterval = dom.disposableWindowInterval(mainWindow, () => this._render(Date.now()), 1000);
+		this._render(this._startTime); // the first increment has to be 0, because the notification applies it twice
 	}
 
 	public dispose(): void {
 		this._renderInterval.dispose();
 	}
 
-	private _render() {
-		const remainingTimeMs = this._completionTime - Date.now();
+	private _render(now: number) {
+		const remainingTimeMs = this._completionTime - now;
 		if (remainingTimeMs < 0) {
 			return;
 		}
+
+		// Report an increment, because without one the progress bar is infinite, and its animation redraws constantly
+		const elapsedTimeMs = now - this._startTime;
+		const percentage = elapsedTimeMs > 0 ? Math.floor(100 * elapsedTimeMs / (elapsedTimeMs + remainingTimeMs)) : 0;
+		const increment = Math.max(0, percentage - this._reportedPercentage);
+		this._reportedPercentage += increment;
+
 		const remainingTime = Math.ceil(remainingTimeMs / 1000);
 		if (remainingTime === 1) {
-			this._parent.report(nls.localize('reconnectionWaitOne', "Attempting to reconnect in {0} second...", remainingTime));
+			this._parent.report(nls.localize('reconnectionWaitOne', "Attempting to reconnect in {0} second...", remainingTime), increment);
 		} else {
-			this._parent.report(nls.localize('reconnectionWaitMany', "Attempting to reconnect in {0} seconds...", remainingTime));
+			this._parent.report(nls.localize('reconnectionWaitMany', "Attempting to reconnect in {0} seconds...", remainingTime), increment);
 		}
 	}
 }
