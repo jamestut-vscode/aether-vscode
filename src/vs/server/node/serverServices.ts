@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { createHash } from 'crypto';
 import { hostname, release } from 'os';
 import { Emitter, Event } from '../../base/common/event.js';
 import { CancellationError } from '../../base/common/errors.js';
@@ -79,6 +80,7 @@ import { LoggerChannel } from '../../platform/log/common/logIpc.js';
 import { localize } from '../../nls.js';
 import { RemoteExtensionsScannerChannel, RemoteExtensionsScannerService } from './remoteExtensionsScanner.js';
 import { RemoteExtensionsScannerChannelName } from '../../platform/remote/common/remoteExtensionsScanner.js';
+import { SendOnceServerChannel } from '../../platform/remote/common/sendOnceChannel.js';
 import { RemoteUserDataProfilesServiceChannel } from '../../platform/userDataProfile/common/userDataProfileIpc.js';
 import { NodePtyHostStarter } from '../../platform/terminal/node/nodePtyHostStarter.js';
 import { NodeAgentHostStarter } from '../../platform/agentHost/node/nodeAgentHostStarter.js';
@@ -411,7 +413,10 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 		socketServer.registerChannel(REMOTE_TERMINAL_CHANNEL_NAME, new RemoteTerminalChannel(environmentService, logService, ptyHostService, productService, extensionManagementService, configurationService));
 
 		const remoteExtensionsScanner = new RemoteExtensionsScannerService(instantiationService.createInstance(ExtensionManagementCLI, productService.extensionsForceVersionByQuality ?? [], logService), environmentService, userDataProfilesService, extensionsScannerService, logService, extensionGalleryService, languagePackService, extensionManagementService);
-		socketServer.registerChannel(RemoteExtensionsScannerChannelName, new RemoteExtensionsScannerChannel(remoteExtensionsScanner, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
+		const knownManifests = new WeakMap<RemoteAgentConnectionContext, Set<string>>();
+		const hashManifest = (content: string) => createHash('sha1').update(content).digest('hex');
+		const remoteExtensionsScannerChannel = new RemoteExtensionsScannerChannel(remoteExtensionsScanner, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority));
+		socketServer.registerChannel(RemoteExtensionsScannerChannelName, new SendOnceServerChannel(remoteExtensionsScannerChannel, 'scanExtensions', knownManifests, hashManifest));
 
 		socketServer.registerChannel(NativeMcpDiscoveryHelperChannelName, instantiationService.createInstance(NativeMcpDiscoveryHelperChannel, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
 
@@ -421,7 +426,7 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 		socketServer.registerChannel('request', new RequestChannel(accessor.get(IRequestService)));
 
 		const channel = new ExtensionManagementChannel(extensionManagementService, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority));
-		socketServer.registerChannel('extensions', channel);
+		socketServer.registerChannel('extensions', new SendOnceServerChannel(channel, 'getInstalled', knownManifests, hashManifest));
 
 		socketServer.registerChannel('mcpManagement', new McpManagementChannel(mcpManagementService, (ctx: RemoteAgentConnectionContext) => getUriTransformer(ctx.remoteAuthority)));
 

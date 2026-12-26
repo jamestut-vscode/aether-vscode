@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IRemoteAgentService } from './remoteAgentService.js';
+import { IRemoteManifestsService } from './remoteManifestsService.js';
 import { IRemoteExtensionsScannerService, RemoteExtensionsScannerChannelName } from '../../../../platform/remote/common/remoteExtensionsScanner.js';
 import * as platform from '../../../../base/common/platform.js';
 import { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
@@ -31,6 +32,7 @@ class RemoteExtensionsScannerService implements IRemoteExtensionsScannerService 
 		@IActiveLanguagePackService private readonly activeLanguagePackService: IActiveLanguagePackService,
 		@IWorkbenchExtensionManagementService private readonly extensionManagementService: IWorkbenchExtensionManagementService,
 		@ILogService private readonly logService: ILogService,
+		@IRemoteManifestsService private readonly remoteManifestsService: IRemoteManifestsService,
 	) { }
 
 	whenExtensionsReady(): Promise<InstallExtensionSummary> {
@@ -71,7 +73,7 @@ class RemoteExtensionsScannerService implements IRemoteExtensionsScannerService 
 		if (!connection) {
 			return Promise.resolve(fallback);
 		}
-		return connection.withChannel(RemoteExtensionsScannerChannelName, (channel) => callback(channel));
+		return connection.withChannel(RemoteExtensionsScannerChannelName, (channel) => callback(this.remoteManifestsService.wrapChannel(channel, 'scanExtensions')));
 	}
 }
 
