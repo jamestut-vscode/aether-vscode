@@ -105,10 +105,14 @@ if (parsedArgs['agent-host-ca'] !== undefined) {
 		const remoteExtensionHostAgentServer = await getRemoteExtensionHostAgentServer();
 		return remoteExtensionHostAgentServer.handleRequest(req, res);
 	});
-	server.on('upgrade', async (req, socket) => {
+	server.on('upgrade', async (req, socket, head) => {
 		if (firstWebSocket) {
 			firstWebSocket = false;
 			perf.mark('code/server/firstWebSocket');
+		}
+		if (head.length > 0) {
+			// The client does not wait for the response before it sends more. Nothing reads the socket until handleUpgrade.
+			socket.unshift(head);
 		}
 		const remoteExtensionHostAgentServer = await getRemoteExtensionHostAgentServer();
 		// @ts-expect-error

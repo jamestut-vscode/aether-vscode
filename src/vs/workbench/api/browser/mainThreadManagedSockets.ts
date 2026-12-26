@@ -3,21 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { disposableTimeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../base/common/lifecycle.js';
 import { ISocket, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
-import { ManagedSocket, RemoteSocketHalf, connectManagedSocket } from '../../../platform/remote/common/managedSocket.js';
+import { ManagedSocket, RemoteSocketHalf } from '../../../platform/remote/common/managedSocket.js';
 import { ManagedRemoteConnection, RemoteConnectionType } from '../../../platform/remote/common/remoteAuthorityResolver.js';
 import { IRemoteSocketFactoryService, ISocketFactory } from '../../../platform/remote/common/remoteSocketFactoryService.js';
 import { IExtHostContext, extHostNamedCustomer } from '../../services/extensions/common/extHostCustomers.js';
 import { ExtHostContext, ExtHostManagedSocketsShape, MainContext, MainThreadManagedSocketsShape } from '../common/extHost.protocol.js';
-
-/**
- * Longer than any caller waits for a socket. Without a limit, a transport that never answers would stay open.
- */
-const CONNECT_TIMEOUT = 30 * 1000;
 
 @extHostNamedCustomer(MainContext.MainThreadManagedSockets)
 export class MainThreadManagedSockets extends Disposable implements MainThreadManagedSocketsShape {
@@ -58,19 +52,10 @@ export class MainThreadManagedSockets extends Disposable implements MainThreadMa
 						};
 						that._remoteSockets.set(socketId, half);
 
-						const timeout = disposableTimeout(() => that.$onDidManagedSocketClose(socketId, 'Time limit reached'), CONNECT_TIMEOUT);
-						MainThreadManagedSocket.connect(socketId, that._proxy, path, query, debugLabel, half)
-							.finally(() => timeout.dispose())
-							.then(
-								socket => {
-									// Not in the store, because the socket can outlive this factory
-									Event.once(socket.onDidDispose)(() => that._remoteSockets.delete(socketId));
-									resolve(socket);
-								},
-								err => {
-									that._remoteSockets.delete(socketId);
-									reject(err);
-								});
+						const socket = MainThreadManagedSocket.connect(socketId, that._proxy, path, query, debugLabel, half);
+						// Not in the store, because the socket can outlive this factory
+						Event.once(socket.onDidDispose)(() => that._remoteSockets.delete(socketId));
+						resolve(socket);
 					}).catch(reject);
 				});
 			}
@@ -108,9 +93,10 @@ export class MainThreadManagedSocket extends ManagedSocket {
 		proxy: ExtHostManagedSocketsShape,
 		path: string, query: string, debugLabel: string,
 		half: RemoteSocketHalf
-	): Promise<MainThreadManagedSocket> {
+	): MainThreadManagedSocket {
 		const socket = new MainThreadManagedSocket(socketId, proxy, debugLabel, half);
-		return connectManagedSocket(socket, path, query, debugLabel, half);
+		socket.connect(path, query);
+		return socket;
 	}
 
 	private constructor(

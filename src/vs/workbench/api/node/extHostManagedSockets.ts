@@ -8,8 +8,9 @@ import { VSBuffer } from '../../../base/common/buffer.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
+import { encodeWebSocketFrame, WebSocketOpcode } from '../../../base/parts/ipc/common/webSocketFraming.js';
 import { WebSocketNodeSocket } from '../../../base/parts/ipc/node/ipc.net.js';
-import { offerWebSocketCompression, RemoteSocketHalf, socketRawEndHeaderSequence } from '../../../platform/remote/common/managedSocket.js';
+import { isUpgradeAccepted, offerWebSocketCompression, RemoteSocketHalf, socketRawEndHeaderSequence } from '../../../platform/remote/common/managedSocket.js';
 import { ExtHostManagedSockets } from '../common/extHostManagedSockets.js';
 import { ExtHostManagedSocket } from './extHostTunnelService.js';
 
@@ -21,7 +22,8 @@ export class NodeExtHostManagedSockets extends ExtHostManagedSockets {
 
 /**
  * Exchanges WebSocket frames with the server, compressed if the server accepts it. The window still
- * sends its upgrade request and receives the response, but only sees the plain data after that.
+ * sends its upgrade request and receives the response, but only sees the plain data after that. What it
+ * sends before the response arrives is not compressed, because the answer of the server is not known yet.
  *
  * Not for tunnels, because the server pipes their raw sockets.
  */
@@ -93,7 +95,7 @@ class CompressedMessagePassing extends Disposable implements vscode.ManagedMessa
 
 		this._response = undefined;
 		const headers = response.slice(0, index).toString();
-		if (!/^HTTP\/1\.1 101 /.test(headers)) {
+		if (!isUpgradeAccepted(headers)) {
 			this._onDidReceiveMessage.fire(data.buffer);
 			return;
 		}
@@ -153,6 +155,8 @@ class CompressedMessagePassing extends Disposable implements vscode.ManagedMessa
 		} else if (!this._didSendRequest) {
 			this._didSendRequest = true;
 			this._sendToTransport(offerWebSocketCompression(VSBuffer.wrap(data)).buffer);
+		} else if (this._response) {
+			this._sendToTransport(encodeWebSocketFrame(VSBuffer.wrap(data), { opcode: WebSocketOpcode.Binary }).buffer);
 		} else {
 			this._sendToTransport(data);
 		}
