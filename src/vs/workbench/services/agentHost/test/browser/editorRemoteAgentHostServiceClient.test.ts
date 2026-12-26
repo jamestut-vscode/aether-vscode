@@ -56,6 +56,10 @@ class TestRemoteAgentConnection extends Disposable implements IRemoteAgentConnec
 		super();
 	}
 
+	getManagementConnection(): null {
+		return null;
+	}
+
 	end(): Promise<void> {
 		return Promise.resolve();
 	}

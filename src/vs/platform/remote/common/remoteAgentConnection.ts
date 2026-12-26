@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CancelablePromise, createCancelablePromise, ProcessTimeRunOnceScheduler, promiseWithResolvers } from '../../../base/common/async.js';
+import { CancelablePromise, createCancelablePromise, DeferredPromise, ProcessTimeRunOnceScheduler, promiseWithResolvers } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { isCancellationError, onUnexpectedError } from '../../../base/common/errors.js';
@@ -527,6 +527,11 @@ export class ReconnectionPermanentFailureEvent {
 }
 export type PersistentConnectionEvent = ConnectionGainEvent | ConnectionLostEvent | ReconnectionWaitEvent | ReconnectionRunningEvent | ReconnectionPermanentFailureEvent;
 
+/**
+ * The waits in seconds between reconnection attempts when the session is about to end. The last value repeats.
+ */
+const ENDING_TIMES = [0, 1, 2, 5];
+
 export abstract class PersistentConnection extends Disposable {
 
 	public static triggerPermanentFailure(millisSinceLastIncomingData: number, attempt: number, handled: boolean): void {
@@ -558,6 +563,13 @@ export abstract class PersistentConnection extends Disposable {
 	private static _permanentFailureHandled: boolean = false;
 	private static _instances: PersistentConnection[] = [];
 
+	/**
+	 * Whether any connection of this window is lost and still needed.
+	 */
+	public static get isReconnecting(): boolean {
+		return this._instances.some(instance => instance._isReconnecting && !instance._ended.isSettled);
+	}
+
 	private readonly _onDidStateChange = this._register(new Emitter<PersistentConnectionEvent>());
 	public readonly onDidStateChange = this._onDidStateChange.event;
 	private _connectionState = PersistentConnectionEventType.ConnectionGain;
@@ -581,6 +593,12 @@ export abstract class PersistentConnection extends Disposable {
 
 	private _isReconnecting: boolean = false;
 	private _isDisposed: boolean = false;
+
+	private readonly _ended = new DeferredPromise<void>();
+	private _isEnding: boolean = false;
+	private _endingAttempt: number = 0;
+	private _reconnectionWait: CancelablePromise<void> | undefined;
+
 	private _reconnectionGraceTime: number = ProtocolConstants.ReconnectionGraceTime;
 
 	constructor(
@@ -594,6 +612,9 @@ export abstract class PersistentConnection extends Disposable {
 
 
 		this._fireStateChange(new ConnectionGainEvent(this.reconnectionToken, 0, 0));
+
+		// The other side confirmed the end of the session, or the session is given up
+		this._register(protocol.onDidDispose(() => this._ended.complete()));
 
 		this._register(protocol.onSocketClose((e) => {
 			const logPrefix = commonLogPrefix(this._connectionType, this.reconnectionToken, true);
@@ -644,6 +665,10 @@ export abstract class PersistentConnection extends Disposable {
 		}
 	}
 
+	public get reconnectionGraceTime(): number {
+		return this._reconnectionGraceTime;
+	}
+
 	public updateGraceTime(graceTime: number): void {
 		const sanitizedGrace = sanitizeGraceTime(graceTime, ProtocolConstants.ReconnectionGraceTime);
 		const logPrefix = commonLogPrefix(this._connectionType, this.reconnectionToken, false);
@@ -651,14 +676,28 @@ export abstract class PersistentConnection extends Disposable {
 		this._reconnectionGraceTime = sanitizedGrace;
 	}
 
+	/**
+	 * Ends the session for good. Resolves when the other side has confirmed it, or when the session does not exist anymore.
+	 * If the connection is lost, this waits until it is back.
+	 */
+	public end(): Promise<void> {
+		if (!this._isEnding) {
+			this._isEnding = true;
+			this.protocol.sendDisconnect(); // sent again after a reconnection
+			this._reconnectionWait?.cancel();
+		}
+		return this._ended.p;
+	}
+
 	public override dispose(): void {
 		super.dispose();
 		this._isDisposed = true;
+		this._ended.complete();
 	}
 
 	private async _beginReconnecting(): Promise<void> {
 		// Only have one reconnection loop active at a time.
-		if (this._isReconnecting) {
+		if (this._isReconnecting || this._ended.isSettled) {
 			return;
 		}
 		try {
@@ -691,10 +730,12 @@ export abstract class PersistentConnection extends Disposable {
 		let attempt = -1;
 		do {
 			attempt++;
-			const waitTime = (attempt < TIMES.length ? TIMES[attempt] : TIMES[TIMES.length - 1]);
+			const waitTime = this._isEnding
+				? (this._endingAttempt < ENDING_TIMES.length ? ENDING_TIMES[this._endingAttempt++] : ENDING_TIMES[ENDING_TIMES.length - 1])
+				: (attempt < TIMES.length ? TIMES[attempt] : TIMES[TIMES.length - 1]);
 			try {
 				if (waitTime > 0) {
-					const sleepPromise = sleep(waitTime);
+					const sleepPromise = this._reconnectionWait = sleep(waitTime);
 					this._fireStateChange(new ReconnectionWaitEvent(this.reconnectionToken, this.protocol.getMillisSinceLastIncomingData(), waitTime, sleepPromise));
 
 					this._options.logService.info(`${logPrefix} waiting for ${waitTime} seconds before reconnecting...`);
@@ -722,6 +763,11 @@ export abstract class PersistentConnection extends Disposable {
 				if (err.code === 'VSCODE_CONNECTION_ERROR') {
 					this._options.logService.error(`${logPrefix} A permanent error occurred in the reconnecting loop! Will give up now! Error:`);
 					this._options.logService.error(err);
+					if (this._isEnding) {
+						// This session is gone, but the others of this window may still have to be ended
+						this._gotoPermanentFailure(this.protocol.getMillisSinceLastIncomingData(), attempt + 1, true);
+						break;
+					}
 					this._onReconnectionPermanentFailure(this.protocol.getMillisSinceLastIncomingData(), attempt + 1, false);
 					break;
 				}

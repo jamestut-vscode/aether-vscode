@@ -420,7 +420,8 @@ suite('ExtensionService', () => {
 
 		assert.deepStrictEqual({ stopStepsBeforeLastJoiners, disconnected: extService.stopSteps.filter(step => step.startsWith('disconnect')) }, {
 			stopStepsBeforeLastJoiners: ['drain locks 1', 'drain locks 2', 'drain locks 3'],
-			disconnected: ['disconnect 3', 'disconnect 2', 'disconnect 1'],
+			// The session of the remote extension host (3) is ended before all extension hosts are stopped
+			disconnected: ['disconnect 3', 'disconnect 3', 'disconnect 2', 'disconnect 1'],
 		});
 	});
 

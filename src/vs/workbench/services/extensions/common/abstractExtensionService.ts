@@ -219,11 +219,14 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 			});
 			if (this._remoteAgentService.getConnection()) {
 				event.join(async () => {
-					// We need to disconnect the management connection before killing the local extension host.
-					// Otherwise, the local extension host might terminate the underlying tunnel before the
-					// management connection has a chance to send its disconnection message.
+					// We need to disconnect the management connection and the remote extension host before killing
+					// the local extension host. Otherwise, the local extension host might terminate the underlying
+					// tunnel before the server has confirmed that both sessions have ended.
 					try {
-						await this._remoteAgentService.endConnection();
+						await Promise.all([
+							this._remoteAgentService.endConnection(),
+							...this._getExtensionHostManagers(ExtensionHostKind.Remote).map(manager => manager.disconnect())
+						]);
 						await this._doStopExtensionHosts();
 						this._remoteAgentService.getConnection()?.dispose();
 					} catch {
