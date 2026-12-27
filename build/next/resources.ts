@@ -26,6 +26,11 @@ const commonResourcePatterns = [
 	'vs/workbench/browser/media/code-icon.svg',
 	'vs/workbench/browser/parts/editor/media/letterpress*.svg',
 	'vs/workbench/contrib/chat/browser/widget/media/chatPet/**/*.{gif,png}',
+];
+
+// Resources of the Agents window, which the desktop target does not include. The chat of the workbench
+// can also show the chat backgrounds, and has to do without them there.
+const sessionsWebResourcePatterns = [
 	'vs/sessions/contrib/chat/browser/media/*.svg',
 	'vs/sessions/services/chatBackground/browser/media/*.webp',
 	'vs/sessions/contrib/welcome/browser/media/themePreviews/*.svg'
@@ -38,8 +43,6 @@ const desktopResourcePatterns = [
 	// HTML
 	'vs/code/electron-browser/workbench/workbench.html',
 	'vs/code/electron-browser/workbench/workbench-dev.html',
-	'vs/sessions/electron-browser/sessions.html',
-	'vs/sessions/electron-browser/sessions-dev.html',
 	'vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html',
 	'vs/workbench/contrib/webview/browser/pre/*.html',
 
@@ -75,10 +78,6 @@ const desktopResourcePatterns = [
 	'vs/workbench/services/extensionManagement/common/media/*.png',
 	'vs/workbench/browser/parts/editor/media/*.png',
 	'vs/workbench/contrib/debug/browser/media/*.png',
-
-	// Sessions - built-in prompts and skills
-	'vs/sessions/prompts/*.prompt.md',
-	'vs/sessions/skills/**/SKILL.md',
 ];
 
 // Resources for server target (minimal - no UI)
@@ -115,6 +114,7 @@ const serverResourcePatterns = [
 const serverWebResourcePatterns = [
 	...serverResourcePatterns,
 	...commonResourcePatterns,
+	...sessionsWebResourcePatterns,
 
 	// Web HTML
 	'vs/code/browser/workbench/workbench.html',
@@ -143,6 +143,7 @@ const serverWebResourcePatterns = [
 // Resources for standalone web target (browser-only, no server)
 const webResourcePatterns = [
 	...commonResourcePatterns,
+	...sessionsWebResourcePatterns,
 
 	// Web HTML
 	'vs/code/browser/workbench/workbench.html',
