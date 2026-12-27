@@ -107,7 +107,7 @@ export class MarkdownPreviewManager extends Disposable implements vscode.Webview
 		this._register(vscode.window.registerWebviewPanelSerializer(DynamicMarkdownPreview.viewType, this));
 
 		this._register(vscode.window.registerCustomEditorProvider(StaticMarkdownPreview.customEditorViewType, this, {
-			webviewOptions: { enableFindWidget: true }
+			webviewOptions: { enableFindWidget: true, retainContextWhenHidden: true }
 		}));
 
 		this._register(vscode.window.onDidChangeActiveTextEditor(textEditor => {
