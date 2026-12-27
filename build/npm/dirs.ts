@@ -9,9 +9,9 @@ import { existsSync } from 'fs';
  * Members of the main pnpm workspace (`pnpm-workspace.yaml` at the repository root), in a fixed
  * order. `''` is the repository root. They share the root `pnpm-lock.yaml` and are installed by a
  * single `pnpm install` at the root. They include the built-in extensions, which the product build
- * bundles, the Copilot extension and `chat-lib`, which is extracted from its sources and published as
- * an npm package (see `extract-chat-lib`), and the sanity tests. Their native modules build for
- * Electron, with the `nativeBuild` field of the root `package.json`.
+ * bundles, and the sanity tests. The GitHub, authentication and Copilot extensions are not shipped,
+ * so they are not members. The members' native modules build for Electron, with the `nativeBuild` field of
+ * the root `package.json`.
  */
 export const workspaceMembers = [
 	'',
@@ -21,8 +21,6 @@ export const workspaceMembers = [
 	'.vscode/extensions/vscode-pr-pinger',
 	'extensions',
 	'extensions/configuration-editing',
-	'extensions/copilot',
-	'extensions/copilot/chat-lib',
 	'extensions/css-language-features',
 	'extensions/css-language-features/server',
 	'extensions/debug-auto-launch',
@@ -31,8 +29,6 @@ export const workspaceMembers = [
 	'extensions/extension-editing',
 	'extensions/git',
 	'extensions/git-base',
-	'extensions/github',
-	'extensions/github-authentication',
 	'extensions/grunt',
 	'extensions/gulp',
 	'extensions/html-language-features',
@@ -46,7 +42,6 @@ export const workspaceMembers = [
 	'extensions/markdown-math',
 	'extensions/merge-conflict',
 	'extensions/mermaid-markdown-features',
-	'extensions/microsoft-authentication',
 	'extensions/notebook-renderers',
 	'extensions/npm',
 	'extensions/pdf-preview',
