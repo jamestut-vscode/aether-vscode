@@ -6,6 +6,7 @@
 import { localize } from '../../../../nls.js';
 import { ExtensionInstallLocation, IExtensionManagementServer, IExtensionManagementServerService } from './extensionManagement.js';
 import { IRemoteAgentService } from '../../remote/common/remoteAgentService.js';
+import { IRemoteManifestsService } from '../../remote/common/remoteManifestsService.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -28,10 +29,11 @@ export class ExtensionManagementServerService implements IExtensionManagementSer
 		@IRemoteAgentService remoteAgentService: IRemoteAgentService,
 		@ILabelService labelService: ILabelService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IRemoteManifestsService remoteManifestsService: IRemoteManifestsService,
 	) {
 		const remoteAgentConnection = remoteAgentService.getConnection();
 		if (remoteAgentConnection) {
-			const extensionManagementService = instantiationService.createInstance(RemoteExtensionManagementService, remoteAgentConnection.getChannel<IChannel>('extensions'));
+			const extensionManagementService = instantiationService.createInstance(RemoteExtensionManagementService, remoteManifestsService.wrapChannel(remoteAgentConnection.getChannel<IChannel>('extensions'), 'getInstalled'));
 			this.remoteExtensionManagementServer = {
 				id: 'remote',
 				extensionManagementService,

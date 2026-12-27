@@ -32,6 +32,8 @@ import { parseExtensionDevOptions } from './extensionDevOptions.js';
 import { IExtensionHostInitData, MessageType, UIKind, createMessageOfType, isMessageOfType } from './extensionHostProtocol.js';
 import { RemoteRunningLocation } from './extensionRunningLocation.js';
 import { ExtensionHostExtensions, ExtensionHostStartup, IExtensionHost } from './extensions.js';
+import { withExtensionReferences } from './extensionReferences.js';
+import { IRemoteManifestsService } from '../../remote/common/remoteManifestsService.js';
 
 export interface IRemoteExtensionHostInitData {
 	readonly os: platform.OperatingSystem;
@@ -85,6 +87,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 		@ILoggerService protected readonly _loggerService: ILoggerService,
 		@ILabelService private readonly _labelService: ILabelService,
 		@IRemoteAuthorityResolverService private readonly remoteAuthorityResolverService: IRemoteAuthorityResolverService,
+		@IRemoteManifestsService private readonly _remoteManifestsService: IRemoteManifestsService,
 		@IExtensionHostDebugService private readonly _extensionHostDebugService: IExtensionHostDebugService,
 		@IProductService private readonly _productService: IProductService,
 		@ISignService private readonly _signService: ISignService,
@@ -182,13 +185,28 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 						reject('The remote extension host took longer than 60s to send its ready message.');
 					}, 60 * 1000);
 
+					let initData: Promise<IExtensionHostInitData> | undefined;
+
 					const disposable = protocol.onMessage(msg => {
 
 						if (isMessageOfType(msg, MessageType.Ready)) {
 							// 1) Extension Host is ready to receive messages, initialize it
-							this._createExtHostInitData(isExtensionDevelopmentDebug).then(data => {
-								protocol.send(VSBuffer.fromString(JSON.stringify(data)));
+							initData = this._createExtHostInitData(isExtensionDevelopmentDebug).then(data => ({
+								...data,
+								// These arrays change when extensions are installed. The complete data might be needed after that.
+								extensions: { ...data.extensions, allExtensions: [...data.extensions.allExtensions], myExtensions: [...data.extensions.myExtensions] }
+							}));
+							initData.then(data => {
+								// The server has the manifests that it has sent for the scan
+								const manifests = this._remoteManifestsService.getLastManifests('scanExtensions');
+								protocol.send(VSBuffer.fromString(JSON.stringify(withExtensionReferences(data, manifests))));
 							});
+							return;
+						}
+
+						if (isMessageOfType(msg, MessageType.NeedsCompleteInitData)) {
+							this._logService.info('The remote extension host needs the complete init data.');
+							initData?.then(data => protocol.send(VSBuffer.fromString(JSON.stringify(data))));
 							return;
 						}
 
