@@ -738,6 +738,20 @@
 			}
 		},
 		{
+			"name": "Attach VS Code",
+			"stopAll": true,
+			"configurations": [
+				"Attach to Main Process",
+				"Attach to Extension Host",
+				"Attach to Shared Process",
+				"Attach to Agent Host Process"
+			],
+			"presentation": {
+				"group": "0_vscode",
+				"order": 1
+			}
+		},
+		{
 			"name": "VS Code Agents",
 			"stopAll": true,
 			"configurations": [
