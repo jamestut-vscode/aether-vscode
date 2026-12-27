@@ -89,6 +89,18 @@ export abstract class AbstractFileDialogService implements IFileDialogService {
 		return candidate;
 	}
 
+	/**
+	 * The last active file itself, for dialogs that open a file. Falls back to `defaultFilePath`, which is a folder.
+	 */
+	protected async defaultFileToOpenPath(schemeFilter: string): Promise<URI> {
+		const candidate = this.historyService.getLastActiveFile(schemeFilter, this.getAuthorityFilterForWindow());
+		if (candidate && !await this.isRemoteUserData(candidate)) {
+			return candidate;
+		}
+
+		return this.defaultFilePath(schemeFilter);
+	}
+
 	async defaultFolderPath(schemeFilter = this.getSchemeFilterForWindow(), authorityFilter = this.getAuthorityFilterForWindow()): Promise<URI> {
 
 		// Check for last active file root first...
