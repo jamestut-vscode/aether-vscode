@@ -878,12 +878,21 @@ export interface ITreeViewDataProvider {
 	getChildrenBatch?(element?: ITreeItem[]): Promise<(readonly ITreeItem[])[] | undefined>;
 }
 
+export type TreeDropPosition = 'before' | 'after' | 'inside' | 'insideStart';
+
+/** The context values of the items that can be moved within a tree that uses drop positions. */
+export interface ITreeViewDropPositions {
+	readonly containers: readonly string[];
+	readonly leaves: readonly string[];
+}
+
 export interface ITreeViewDragAndDropController {
+	readonly dropPositions?: ITreeViewDropPositions;
 	readonly dropMimeTypes: string[];
 	readonly dragMimeTypes: string[];
 	handleDrag(sourceTreeItemHandles: string[], operationUuid: string, token: CancellationToken): Promise<VSDataTransfer | undefined>;
 	handleDragEnd?(operationUuid: string): void;
-	handleDrop(elements: VSDataTransfer, target: ITreeItem | undefined, token: CancellationToken, operationUuid?: string, sourceTreeId?: string, sourceTreeItemHandles?: string[]): Promise<void>;
+	handleDrop(elements: VSDataTransfer, target: ITreeItem | undefined, token: CancellationToken, operationUuid?: string, sourceTreeId?: string, sourceTreeItemHandles?: string[], position?: TreeDropPosition): Promise<void>;
 }
 
 export interface IEditableData {

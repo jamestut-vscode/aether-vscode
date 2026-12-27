@@ -10,21 +10,22 @@ import { IRenderedMarkdown, renderAsPlaintext } from '../../../../base/browser/m
 import { ActionBar, IActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { IHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { IIdentityProvider, IListVirtualDelegate } from '../../../../base/browser/ui/list/list.js';
+import { IIdentityProvider, IListVirtualDelegate, ListDragOverEffectPosition, ListDragOverEffectType } from '../../../../base/browser/ui/list/list.js';
 import { ElementsDragAndDropData, ListViewTargetSector } from '../../../../base/browser/ui/list/listView.js';
 import { IAsyncDataSource, ITreeContextMenuEvent, ITreeDragAndDrop, ITreeDragOverReaction, ITreeNode, ITreeRenderer, TreeDragOverBubble } from '../../../../base/browser/ui/tree/tree.js';
 import { CollapseAllAction } from '../../../../base/browser/ui/tree/treeDefaults.js';
 import { ActionRunner, IAction, Separator } from '../../../../base/common/actions.js';
-import { timeout } from '../../../../base/common/async.js';
+import { disposableTimeout, timeout } from '../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { createMatches, FuzzyScore } from '../../../../base/common/filters.js';
 import { IMarkdownString, isMarkdownString, MarkdownString } from '../../../../base/common/htmlContent.js';
-import { Disposable, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Mimes } from '../../../../base/common/mime.js';
 import { Schemas } from '../../../../base/common/network.js';
+import { clamp } from '../../../../base/common/numbers.js';
 import { basename, dirname } from '../../../../base/common/resources.js';
 import { isFalsyOrWhitespace } from '../../../../base/common/strings.js';
 import { isString } from '../../../../base/common/types.js';
@@ -58,7 +59,7 @@ import { IResourceLabel, ResourceLabels } from '../../labels.js';
 import { API_OPEN_DIFF_EDITOR_COMMAND_ID, API_OPEN_EDITOR_COMMAND_ID } from '../editor/editorCommands.js';
 import { getLocationBasedViewColors, IViewPaneOptions, ViewPane } from './viewPane.js';
 import { IViewletViewOptions } from './viewsViewlet.js';
-import { Extensions, ITreeItem, ITreeItemLabel, ITreeView, ITreeViewDataProvider, ITreeViewDescriptor, ITreeViewDragAndDropController, IViewBadge, IViewDescriptorService, IViewsRegistry, ResolvableTreeItem, TreeCommand, TreeItemCollapsibleState, TreeViewItemHandleArg, TreeViewPaneHandleArg, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
+import { Extensions, ITreeItem, ITreeItemLabel, ITreeView, ITreeViewDataProvider, ITreeViewDescriptor, ITreeViewDragAndDropController, IViewBadge, IViewDescriptorService, IViewsRegistry, ResolvableTreeItem, TreeCommand, TreeDropPosition, TreeItemCollapsibleState, TreeViewItemHandleArg, TreeViewPaneHandleArg, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { IActivityService, NumberBadge } from '../../../services/activity/common/activity.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IHoverService, WorkbenchHoverDelegate } from '../../../../platform/hover/browser/hover.js';
@@ -762,6 +763,9 @@ abstract class AbstractTreeView extends Disposable implements ITreeView {
 		this.treeDisposables.add(this.tree);
 		treeMenus.setContextKeyService(this.tree.contextKeyService);
 		aligner.tree = this.tree;
+		if (this.treeViewDnd) {
+			this.treeViewDnd.tree = this.tree;
+		}
 		const actionRunner = this.treeDisposables.add(new MultipleSelectionActionRunner(this.notificationService, () => this.tree!.getSelection()));
 		renderer.actionRunner = actionRunner;
 
@@ -1918,10 +1922,24 @@ interface TreeDragSourceInfo {
 	itemHandles: string[];
 }
 
+interface PositionedDrop {
+	/** The dragged items that can be moved. */
+	readonly dragged: readonly ITreeItem[];
+	readonly reaction: boolean | ITreeDragOverReaction;
+	/** Not set if the drop is refused. */
+	readonly position?: TreeDropPosition;
+	/** The container to expand if the pointer stays on it. */
+	readonly autoExpandItem?: ITreeItem;
+}
+
 export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 	private readonly treeMimeType: string;
 	private readonly treeItemsTransfer = LocalSelectionTransfer.getInstance<DraggedTreeItemsIdentifier>();
 	private dragOperation: { uuid: string; controller: ITreeViewDragAndDropController; cancellationToken: CancellationTokenSource } | undefined;
+
+	tree: WorkbenchAsyncDataTree<ITreeItem, ITreeItem, FuzzyScore> | undefined;
+	private autoExpandItem: ITreeItem | undefined;
+	private autoExpandDisposable: IDisposable = Disposable.None;
 
 	constructor(
 		private readonly treeId: string,
@@ -1939,6 +1957,7 @@ export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 	}
 
 	private cancelDragOperation(): void {
+		this.setAutoExpandItem(undefined);
 		const operation = this.dragOperation;
 		this.dragOperation = undefined;
 		if (!operation) {
@@ -2033,6 +2052,125 @@ export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 		}
 	}
 
+	/**
+	 * Decides where items that are dragged within this tree land, if the controller uses drop positions.
+	 * Returns undefined for all other drags.
+	 */
+	private getPositionedDrop(data: IDragAndDropData, target: ITreeItem | undefined, targetIndex: number | undefined, targetSector: ListViewTargetSector | undefined, originalEvent: DragEvent): PositionedDrop | undefined {
+		const dropPositions = this.dndController?.dropPositions;
+		const tree = this.tree;
+		if (!dropPositions || !tree || !(data instanceof ElementsDragAndDropData) || !originalEvent.dataTransfer?.types.includes(this.treeMimeType)) {
+			return undefined;
+		}
+
+		const isContainer = (item: ITreeItem) => item.contextValue !== undefined && dropPositions.containers.includes(item.contextValue);
+		const isLeaf = (item: ITreeItem) => item.contextValue !== undefined && dropPositions.leaves.includes(item.contextValue);
+		const dragged = (data.getData() as ITreeItem[]).filter(item => isContainer(item) || isLeaf(item));
+		const refused: PositionedDrop = { dragged, reaction: false };
+		const inside: PositionedDrop = { dragged, position: 'inside', reaction: { accept: true, bubble: TreeDragOverBubble.Down } };
+		const line = (position: TreeDropPosition, effectPosition: ListDragOverEffectPosition, index: number): PositionedDrop =>
+			({ dragged, position, reaction: { accept: true, effect: { type: ListDragOverEffectType.Move, position: effectPosition }, feedback: [index] } });
+
+		if (!dragged.length) {
+			return refused;
+		}
+		if (!target || targetIndex === undefined) {
+			return inside;
+		}
+		if (!tree.hasNode(target) || (!isContainer(target) && !isLeaf(target))) {
+			return refused;
+		}
+		// Ask the tree for the parents, because refreshing an item removes its `parent`. The root is null here.
+		const draggedHandles = new Set(dragged.map(item => item.handle));
+		for (let item: ITreeItem | null = target; item; item = tree.getParentElement(item) as ITreeItem | null) {
+			if (draggedHandles.has(item.handle)) {
+				return refused;
+			}
+		}
+
+		// The list measures its sector from the innermost element under the pointer, such as the label. Measure it from the row instead.
+		const eventTarget = originalEvent.target as Node | null;
+		const row = DOM.findParentWithClass((eventTarget?.nodeType === Node.TEXT_NODE ? eventTarget.parentElement : eventTarget) as HTMLElement, 'monaco-list-row');
+		const rowRect = row?.getBoundingClientRect();
+		const sector: ListViewTargetSector = rowRect
+			? clamp(Math.floor((originalEvent.clientY - rowRect.top) / rowRect.height * 4), 0, 3)
+			: targetSector ?? ListViewTargetSector.TOP;
+		const upperHalf = sector === ListViewTargetSector.TOP || sector === ListViewTargetSector.CENTER_TOP;
+		if (isLeaf(target)) {
+			if (dragged.some(isLeaf)) {
+				return upperHalf ? line('before', ListDragOverEffectPosition.Before, targetIndex) : line('after', ListDragOverEffectPosition.After, targetIndex);
+			}
+			// The containers become the last ones of the parent, which is above its first leaf.
+			const parent = tree.getParentElement(target) as ITreeItem | null;
+			const siblings = tree.getNode(parent ?? undefined).children.filter(node => node.visible).map(node => node.element);
+			return line('inside', ListDragOverEffectPosition.Before, targetIndex - siblings.indexOf(target) + siblings.findIndex(isLeaf));
+		}
+
+		if (!dragged.some(isLeaf)) {
+			if (sector === ListViewTargetSector.TOP) {
+				return line('before', ListDragOverEffectPosition.Before, targetIndex);
+			}
+			if (sector === ListViewTargetSector.BOTTOM) {
+				// Ask the tree for the state, because `collapsibleState` is only the initial one.
+				const { collapsible, collapsed } = tree.getNode(target);
+				return line(collapsible && !collapsed ? 'insideStart' : 'after', ListDragOverEffectPosition.After, targetIndex);
+			}
+		}
+		return { ...inside, autoExpandItem: target };
+	}
+
+	/**
+	 * The tree's own auto expand only starts when the pointer enters a row, and not when it moves from the edge
+	 * of a row, where it aims at a line, to the middle.
+	 */
+	private setAutoExpandItem(item: ITreeItem | undefined): void {
+		if (item === this.autoExpandItem) {
+			return;
+		}
+		this.autoExpandDisposable.dispose();
+		this.autoExpandDisposable = Disposable.None;
+		this.autoExpandItem = item;
+
+		const tree = this.tree;
+		if (!item || !tree) {
+			return;
+		}
+		const treeElement = tree.getHTMLElement();
+		this.autoExpandDisposable = combinedDisposable(
+			disposableTimeout(() => {
+				if (tree.hasNode(item)) {
+					tree.expand(item).catch(() => { /* The item was removed in the meantime. */ });
+				}
+			}, 500),
+			DOM.addDisposableListener(treeElement, DOM.EventType.DRAG_LEAVE, (e: DragEvent) => {
+				if (!DOM.isAncestor(e.relatedTarget as Node | null, treeElement)) {
+					this.setAutoExpandItem(undefined);
+				}
+			})
+		);
+	}
+
+	/**
+	 * Selects and focuses the items without scrolling. Items that are focused or selected already stay so.
+	 */
+	private selectAndFocus(items: readonly ITreeItem[]): void {
+		const tree = this.tree;
+		// The tree can have changed since the drag started.
+		const existing = tree ? items.filter(item => tree.hasNode(item)) : [];
+		if (!tree || !existing.length) {
+			return;
+		}
+		// No browser event is passed, because this must not run the command of the item.
+		if (!existing.includes(tree.getFocus()[0])) {
+			tree.setFocus([existing[0]]);
+		}
+		const selection = tree.getSelection();
+		if (selection.length !== existing.length || !existing.every(item => selection.includes(item))) {
+			tree.setSelection(existing);
+		}
+		tree.domFocus();
+	}
+
 	onDragOver(data: IDragAndDropData, targetElement: ITreeItem, targetIndex: number, targetSector: ListViewTargetSector | undefined, originalEvent: DragEvent): boolean | ITreeDragOverReaction {
 		const dataTransfer = toExternalVSDataTransfer(originalEvent.dataTransfer!);
 
@@ -2053,6 +2191,11 @@ export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 		const dndController = this.dndController;
 		if (!dndController || !originalEvent.dataTransfer || (dndController.dropMimeTypes.length === 0)) {
 			return false;
+		}
+		const positionedDrop = this.getPositionedDrop(data, targetElement, targetIndex, targetSector, originalEvent);
+		this.setAutoExpandItem(positionedDrop?.autoExpandItem);
+		if (positionedDrop) {
+			return positionedDrop.reaction;
 		}
 		const dragContainersSupportedType = Array.from(types).some((value, index) => {
 			if (value === this.treeMimeType) {
@@ -2090,8 +2233,20 @@ export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 
 	async drop(data: IDragAndDropData, targetNode: ITreeItem | undefined, targetIndex: number | undefined, targetSector: ListViewTargetSector | undefined, originalEvent: DragEvent): Promise<void> {
 		const dndController = this.dndController;
+		this.setAutoExpandItem(undefined);
 		if (!originalEvent.dataTransfer || !dndController) {
 			return;
+		}
+
+		// The tree and the event can change once this method waits for something.
+		const positionedDrop = this.getPositionedDrop(data, targetNode, targetIndex, targetSector, originalEvent);
+		if (positionedDrop && !positionedDrop.position) {
+			this.cancelDragOperation();
+			return;
+		}
+		if (positionedDrop) {
+			// Before the first await, so that the extension knows the selection and the focus when it handles the drop.
+			this.selectAndFocus(positionedDrop.dragged);
 		}
 
 		let treeSourceInfo: TreeDragSourceInfo | undefined;
@@ -2122,10 +2277,11 @@ export class CustomTreeViewDragAndDrop implements ITreeDragAndDrop<ITreeItem> {
 				outDataTransfer.append(type, item);
 			}
 		}
-		return dndController.handleDrop(outDataTransfer, targetNode, CancellationToken.None, willDropUuid, treeSourceInfo?.id, treeSourceInfo?.itemHandles);
+		return dndController.handleDrop(outDataTransfer, targetNode, CancellationToken.None, willDropUuid, treeSourceInfo?.id, treeSourceInfo?.itemHandles, positionedDrop?.position);
 	}
 
 	onDragEnd(originalEvent: DragEvent): void {
+		this.setAutoExpandItem(undefined);
 		// Check if the drag was cancelled.
 		if (originalEvent.dataTransfer?.dropEffect === 'none') {
 			this.cancelDragOperation();
