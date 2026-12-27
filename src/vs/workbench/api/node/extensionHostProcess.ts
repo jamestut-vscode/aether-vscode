@@ -6,7 +6,7 @@
 import minimist from 'minimist';
 import * as nativeWatchdog from '@vscode/native-watchdog';
 import * as net from 'net';
-import { ProcessTimeRunOnceScheduler } from '../../../base/common/async.js';
+import { ProcessTimeRunOnceScheduler, raceTimeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { PendingMigrationError, isCancellationError, isSigPipeError, onUnexpectedError, onUnexpectedExternalError } from '../../../base/common/errors.js';
 import { Emitter, Event } from '../../../base/common/event.js';
@@ -160,6 +160,18 @@ let onTerminate = function (reason: string) {
 	nativeExit();
 };
 
+/**
+ * Confirms the end of the session, which the renderer waits for before it closes the connection, and then terminates.
+ *
+ * Every message that ends the session has to go through here. A compressed message is only written once zlib is
+ * done, so it would get lost if another message made this process exit before that.
+ */
+function disconnectAndTerminate(protocol: PersistentProtocol, reason: string): void {
+	protocol.sendDisconnect();
+	// The renderer might be gone or not read anymore, so do not wait forever
+	raceTimeout(protocol.drain(), 5000).finally(() => onTerminate(reason));
+}
+
 // Fires when a remote extension host loses its renderer. The extension host keeps running and
 // waits for the renderer to reconnect.
 const onDidLoseRendererConnection = new Emitter<void>();
@@ -248,7 +260,8 @@ function _createExtHostProtocol(): Promise<IMessagePassingProtocol> {
 						clearTimeout(timer);
 						protocol = new PersistentProtocol({ socket, initialChunk: initialDataChunk });
 						protocol.sendResume();
-						Event.once(protocol.onDidDispose)(() => onTerminate('renderer disconnected'));
+						const newProtocol = protocol;
+						Event.once(protocol.onDidDispose)(() => disconnectAndTerminate(newProtocol, 'renderer disconnected'));
 						resolve(protocol);
 
 						// Wait for rich client to reconnect
@@ -315,7 +328,11 @@ async function createExtHostProtocol(): Promise<IMessagePassingProtocol> {
 				if (isMessageOfType(msg, MessageType.Terminate)) {
 					this._terminating = true;
 					this._protocolListener.dispose();
-					onTerminate('received terminate message from renderer');
+					if (protocol instanceof PersistentProtocol) {
+						disconnectAndTerminate(protocol, 'received terminate message from renderer');
+					} else {
+						onTerminate('received terminate message from renderer');
+					}
 				} else {
 					this._onMessage.fire(msg);
 				}

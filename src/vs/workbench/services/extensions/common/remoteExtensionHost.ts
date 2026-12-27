@@ -3,27 +3,31 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { raceCancellationError, raceTimeout } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { CancellationError } from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
 import * as platform from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IMessagePassingProtocol } from '../../../../base/parts/ipc/common/ipc.js';
-import { PersistentProtocol } from '../../../../base/parts/ipc/common/ipc.net.js';
 import { IExtensionHostDebugService } from '../../../../platform/debug/common/extensionHostDebug.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import { ILogService, ILoggerService } from '../../../../platform/log/common/log.js';
 import { IProductService } from '../../../../platform/product/common/productService.js';
-import { IConnectionOptions, IRemoteExtensionHostStartParams, PersistentConnectionEventType, connectRemoteAgentExtensionHost } from '../../../../platform/remote/common/remoteAgentConnection.js';
-import { IRemoteAuthorityResolverService, IRemoteConnectionData } from '../../../../platform/remote/common/remoteAuthorityResolver.js';
+import { ExtensionHostPersistentConnection, IConnectionOptions, IRemoteExtensionHostStartParams, PersistentConnectionEventType, connectRemoteAgentExtensionHost } from '../../../../platform/remote/common/remoteAgentConnection.js';
+import { getRemoteAuthorityPrefix, IRemoteAuthorityResolverService, IRemoteConnectionData, ResolverResult } from '../../../../platform/remote/common/remoteAuthorityResolver.js';
 import { IRemoteSocketFactoryService } from '../../../../platform/remote/common/remoteSocketFactoryService.js';
 import { ISignService } from '../../../../platform/sign/common/sign.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { isLoggingOnly } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
+import { ILifecycleService } from '../../lifecycle/common/lifecycle.js';
 import { IDefaultLogLevelsService } from '../../log/common/defaultLogLevels.js';
+import { IRemoteAgentService } from '../../remote/common/remoteAgentService.js';
 import { parseExtensionDevOptions } from './extensionDevOptions.js';
 import { IExtensionHostInitData, MessageType, UIKind, createMessageOfType, isMessageOfType } from './extensionHostProtocol.js';
 import { RemoteRunningLocation } from './extensionRunningLocation.js';
@@ -59,7 +63,12 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 	private readonly _onDidChangeConnection = this._register(new Emitter<boolean>());
 	public readonly onDidChangeConnection: Event<boolean> = this._onDidChangeConnection.event;
 
-	private _protocol: PersistentProtocol | null;
+	/** Whether the connections depend on a resolver extension, and so on the local extension host. */
+	private readonly _usesResolver: boolean;
+	private readonly _stopSource = this._register(new CancellationTokenSource());
+	private _connecting: Promise<ExtensionHostPersistentConnection> | undefined;
+	private _hasConnected = false;
+	private _connection: ExtensionHostPersistentConnection | null = null;
 	private _hasLostConnection: boolean;
 	private _terminating: boolean;
 	private _hasDisconnected = false;
@@ -80,10 +89,12 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 		@IProductService private readonly _productService: IProductService,
 		@ISignService private readonly _signService: ISignService,
 		@IDefaultLogLevelsService private readonly _defaultLogLevelsService: IDefaultLogLevelsService,
+		@ILifecycleService private readonly _lifecycleService: ILifecycleService,
+		@IRemoteAgentService private readonly _remoteAgentService: IRemoteAgentService,
 	) {
 		super();
 		this.remoteAuthority = this._initDataProvider.remoteAuthority;
-		this._protocol = null;
+		this._usesResolver = getRemoteAuthorityPrefix(this.remoteAuthority) !== this.remoteAuthority;
 		this._hasLostConnection = false;
 		this._terminating = false;
 
@@ -97,7 +108,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 			quality: this._productService.quality,
 			addressProvider: {
 				getAddress: async () => {
-					const { authority } = await this.remoteAuthorityResolverService.resolveAuthority(this._initDataProvider.remoteAuthority);
+					const { authority } = await this._resolveAuthority();
 					return { connectTo: authority.connectTo, connectionToken: authority.connectionToken };
 				}
 			},
@@ -106,7 +117,7 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 			logService: this._logService,
 			ipcLogger: null
 		};
-		return this.remoteAuthorityResolverService.resolveAuthority(this._initDataProvider.remoteAuthority).then((resolverResult) => {
+		return this._resolveAuthority().then((resolverResult) => {
 
 			const startParams: IRemoteExtensionHostStartParams = {
 				language: platform.language,
@@ -130,8 +141,15 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 				startParams.break = false;
 			}
 
-			return connectRemoteAgentExtensionHost(options, startParams).then(result => {
-				this._register(result);
+			this._connecting = connectRemoteAgentExtensionHost(options, startParams, this._stopSource.token);
+			return this._connecting.then(result => {
+				this._hasConnected = true;
+				this._connection = result;
+				if (this._terminating) {
+					// The window or the extension host was closed while connecting
+					this._endSession(result);
+				}
+				this._register(toDisposable(() => this._disposeConnection(result)));
 				const { protocol, debugPort, reconnectionToken } = result;
 				const isExtensionDevelopmentDebug = typeof debugPort === 'number';
 				if (debugOk && this._environmentService.isExtensionDevelopment && this._environmentService.debugExtensionHost.debugId && debugPort) {
@@ -183,7 +201,6 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 							disposable.dispose();
 
 							// release this promise
-							this._protocol = protocol;
 							resolve(protocol);
 
 							return;
@@ -192,9 +209,42 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 						console.error(`received unexpected message during handshake phase from the extension host: `, msg);
 					});
 
+					this._stopSource.token.onCancellationRequested(() => {
+						clearTimeout(handle);
+						disposable.dispose();
+						reject(new CancellationError());
+					});
+
 				});
 			});
 		});
+	}
+
+	/**
+	 * While the window has lost its own connection, starting has no chance, and failing would end that connection too.
+	 * So wait until it is back, for example after the local extension host was restarted or while the server is down.
+	 */
+	private async _resolveAuthority(): Promise<ResolverResult> {
+		if (!this._usesResolver || this._hasConnected) {
+			return this.remoteAuthorityResolverService.resolveAuthority(this.remoteAuthority);
+		}
+		const token = this._stopSource.token;
+		while (!token.isCancellationRequested) {
+			const connection = this._remoteAgentService.getConnection();
+			const isConnectionLost = () => !!connection?.getManagementConnection() && !connection.isConnected;
+			if (connection && isConnectionLost()) {
+				const isGain = Event.filter(connection.onDidStateChange, e => e.type === PersistentConnectionEventType.ConnectionGain);
+				await raceCancellationError(Event.toPromise(isGain, this._store), token);
+			}
+			try {
+				return await raceCancellationError(this.remoteAuthorityResolverService.resolveAuthority(this.remoteAuthority), token);
+			} catch (err) {
+				if (!isConnectionLost()) {
+					throw err;
+				}
+			}
+		}
+		throw new CancellationError();
 	}
 
 	private _onExtHostConnectionLost(reconnectionToken: string): void {
@@ -286,29 +336,46 @@ export class RemoteExtensionHost extends Disposable implements IExtensionHost {
 	}
 
 	async disconnect() {
-		if (this._protocol && !this._hasDisconnected) {
-			this._protocol.send(createMessageOfType(MessageType.Terminate));
-			this._protocol.sendDisconnect();
+		this._terminating = true;
+		this._stopSource.cancel();
+		if (this._usesResolver && this._connecting && !this._connection) {
+			// The server might be starting the extension host already, and only this connection can end it
+			await raceTimeout(this._connecting, 1000).catch(() => { });
+		}
+		if (this._connection && !this._hasDisconnected) {
 			this._hasDisconnected = true;
-			await this._protocol.drain();
+			const ended = this._endSession(this._connection);
+			if (this._lifecycleService.willShutdown) {
+				// Nothing can end the session once the window is gone, so wait until the server has confirmed it
+				await ended;
+			} else if (this._usesResolver && this._connection.isConnected) {
+				// The connection might end with the local extension host, which is stopped next. Draining is not enough,
+				// because nothing is sent until the remote extension host has started. See also _disposeConnection.
+				await raceTimeout(ended, 1000);
+			}
 		}
 	}
 
-	override dispose(): void {
-		super.dispose();
+	private _disposeConnection(connection: ExtensionHostPersistentConnection): void {
+		// Without a confirmation, the server might still have the session. If the connection is lost, this ends it as soon as it is back.
+		connection.end().finally(() => {
+			connection.dispose();
+			connection.protocol.getSocket().end();
+		});
+	}
 
-		this._terminating = true;
+	private _endSession(connection: ExtensionHostPersistentConnection): Promise<void> {
+		connection.protocol.send(createMessageOfType(MessageType.Terminate));
+		return connection.end();
+	}
+
+	override dispose(): void {
+		// Send the extension host a request to terminate itself
+		// (graceful termination)
 		this.disconnect();
 
-		if (this._protocol) {
-			// Send the extension host a request to terminate itself
-			// (graceful termination)
-			// setTimeout(() => {
-			// console.log(`SENDING TERMINATE TO REMOTE EXT HOST!`);
-			this._protocol.getSocket().end();
-			// this._protocol.drain();
-			this._protocol = null;
-			// }, 1000);
-		}
+		super.dispose();
+
+		this._connection = null;
 	}
 }
