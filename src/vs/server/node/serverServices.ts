@@ -245,7 +245,7 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 	services.set(IPtyService, ptyHostService);
 
 	const serverLifetimeService = instantiationService.createInstance(ServerLifetimeService, {
-		enableAutoShutdown: !!args['enable-remote-auto-shutdown'],
+		autoShutdownTimeout: args['remote-auto-shutdown-timeout'] !== undefined ? parseInt(args['remote-auto-shutdown-timeout']) : undefined,
 		shutdownWithoutDelay: !!args['remote-auto-shutdown-without-delay'],
 	}, process.exit);
 	services.set(IServerLifetimeService, serverLifetimeService);
