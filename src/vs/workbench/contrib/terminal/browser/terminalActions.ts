@@ -1824,6 +1824,9 @@ export function refreshTerminalActions(detectedProfiles: ITerminalProfile[]): ID
 					return;
 				}
 				cwd = workspace.uri;
+				if (cwd instanceof URI) {
+					cwd = cwd.path;
+				}
 			}
 
 			if (options) {
@@ -1878,7 +1881,7 @@ export async function createNewTerminal(c: ITerminalServicesCollection, accessor
 				// Don't create the instance if the workspace picker was canceled
 				return;
 			}
-			eventOrOptions.cwd = cwd;
+			eventOrOptions.cwd = cwd.path;
 			instance = await c.service.createTerminal(eventOrOptions);
 		}
 		c.service.setActiveInstance(instance);

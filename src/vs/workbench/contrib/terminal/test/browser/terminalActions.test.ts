@@ -555,7 +555,7 @@ suite('terminalActions', () => {
 			await instantiationService.invokeFunction(accessor => createNewTerminal(terminalServices, accessor));
 
 			deepStrictEqual(pickCalled, true);
-			deepStrictEqual(createdOptions, [{ cwd: b.uri }]);
+			deepStrictEqual(createdOptions, [{ cwd: b.uri.path }]);
 		});
 	});
 });
