@@ -28,6 +28,15 @@ export class MainThreadManagedSockets extends Disposable implements MainThreadMa
 		this._proxy = extHostContext.getProxy(ExtHostContext.ExtHostManagedSockets);
 	}
 
+	override dispose(): void {
+		super.dispose(); // first, so that nobody connects through this extension host again
+
+		// The transports end with the extension host, which cannot report that anymore
+		for (const socketId of [...this._remoteSockets.keys()]) {
+			this.$onDidManagedSocketClose(socketId, undefined);
+		}
+	}
+
 	async $registerSocketFactory(socketFactoryId: number): Promise<void> {
 		const that = this;
 		const store = new DisposableStore();
