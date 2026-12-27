@@ -353,7 +353,10 @@ export interface IPtyService {
 
 	start(id: number): Promise<ITerminalLaunchError | ITerminalLaunchResult | undefined>;
 	shutdown(id: number, immediate: boolean): Promise<void>;
-	input(id: number, data: string): Promise<void>;
+	/**
+	 * @param key Set for input of the user, see {@link ITerminalEcho.key}.
+	 */
+	input(id: number, data: string, key?: number): Promise<void>;
 	sendSignal(id: number, signal: string): Promise<void>;
 	resize(id: number, cols: number, rows: number, pixelWidth?: number, pixelHeight?: number): Promise<void>;
 	clearBuffer(id: number): Promise<void>;
@@ -864,7 +867,10 @@ export interface ITerminalChildProcess {
 	 * be given some time to make sure no additional data comes through.
 	 */
 	shutdown(immediate: boolean): void;
-	input(data: string): void;
+	/**
+	 * @param key Set for input of the user, see {@link ITerminalEcho.key}.
+	 */
+	input(data: string, key?: number): void;
 	sendSignal(signal: string): void;
 	processBinary(data: string): Promise<void>;
 	resize(cols: number, rows: number, pixelWidth?: number, pixelHeight?: number): void;
@@ -942,6 +948,30 @@ export interface IProcessDataEvent {
 	 * When trackCommit is set, this will be set to a promise that resolves when the data is parsed.
 	 */
 	writePromise?: Promise<void>;
+	/**
+	 * What the server knows about the echo of keys, for local echo. The data can be empty then.
+	 */
+	echo?: ITerminalEcho;
+}
+
+/**
+ * The state of a remote terminal at the moment when a data event was made.
+ */
+export interface ITerminalEcho {
+	/**
+	 * The last input of the user that the program has read, 0 for none. The client numbers all
+	 * input of the user.
+	 */
+	readonly key: number;
+	/**
+	 * Whether the terminal hides what is typed, as for a password.
+	 */
+	readonly noEcho: boolean;
+	/**
+	 * Whether the program had enough time to print what belongs to the key. This is sent once for
+	 * every pause in typing.
+	 */
+	readonly settled?: boolean;
 }
 
 export interface ITerminalDimensions {

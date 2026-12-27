@@ -14,6 +14,24 @@ export interface IXtermCore {
 	coreService: {
 		isCursorHidden: boolean;
 		onUserInput: IEvent<void>;
+		readonly decPrivateModes: {
+			readonly cursorStyle?: 'block' | 'underline' | 'bar';
+		};
+	};
+
+	/** Undefined until the terminal is opened */
+	readonly _themeService?: {
+		readonly colors: {
+			readonly foreground: { readonly css: string };
+			readonly background: { readonly css: string };
+			readonly cursor: { readonly css: string };
+			readonly cursorAccent: { readonly css: string };
+			readonly ansi: readonly { readonly css: string }[];
+		};
+	};
+
+	readonly unicodeService: {
+		wcwidth(codePoint: number): number;
 	};
 
 	_bufferService: {
