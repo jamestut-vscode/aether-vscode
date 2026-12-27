@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { IntervalTimer } from '../../../../base/common/async.js';
+import { DeferredPromise, IntervalTimer } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import * as errors from '../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -73,6 +73,7 @@ export class ExtensionHostManager extends Disposable implements IExtensionHostMa
 	private readonly _extensionHost: IExtensionHost;
 	private _proxy: Promise<IExtensionHostProxy | null> | null;
 	private _hasStarted: boolean = false;
+	private readonly _whenDisposed = new DeferredPromise<void>();
 	private readonly _isConnected = observableValue<boolean>(this, true);
 
 	public get pid(): number | null {
@@ -199,6 +200,7 @@ export class ExtensionHostManager extends Disposable implements IExtensionHostMa
 			}
 		}
 		this._proxy = null;
+		this._whenDisposed.complete();
 
 		super.dispose();
 	}
@@ -224,7 +226,8 @@ export class ExtensionHostManager extends Disposable implements IExtensionHostMa
 	}
 
 	public async ready(): Promise<void> {
-		await this._proxy;
+		// An extension host that is stopped while it starts might never answer
+		await Promise.race([this._proxy, this._whenDisposed.p]);
 	}
 
 	private async _measureLatency(proxy: IExtensionHostProxy): Promise<number> {

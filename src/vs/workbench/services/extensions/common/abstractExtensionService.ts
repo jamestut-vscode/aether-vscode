@@ -30,6 +30,7 @@ import { INotificationService, Severity } from '../../../../platform/notificatio
 import { NotificationTelemetryId, NotificationActionTelemetryId } from '../../../../platform/notification/common/notificationTelemetry.js';
 import { IProductService } from '../../../../platform/product/common/productService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
+import { PersistentConnectionEventType, ReconnectionWaitEvent } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import { IRemoteAuthorityResolverService, RemoteAuthorityResolverError, RemoteAuthorityResolverErrorCode, ResolverResult, getRemoteAuthorityPrefix } from '../../../../platform/remote/common/remoteAuthorityResolver.js';
 import { IRemoteExtensionsScannerService } from '../../../../platform/remote/common/remoteExtensionsScanner.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
@@ -97,7 +98,16 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 
 	private readonly _extensionHostManagers = this._register(new ExtensionHostCollection());
 
+	private _stopping: Promise<void> | undefined;
+
 	private _resolveAuthorityAttempt: number = 0;
+	/** Whether a resolver extension provides the address of the remote. It may carry the connections too. */
+	protected _usesResolver = false;
+	/** Identifies the request of `_resolveAuthorityAgain` that is in progress. */
+	private _resolveAuthorityRequest: object | undefined;
+	/** Set while the extension hosts are stopped, when nobody can resolve the authority. */
+	private _resolveAuthorityOnStart = false;
+	private _reconnectionWait: ReconnectionWaitEvent | undefined;
 
 	constructor(
 		options: { hasLocalProcess: boolean; allowRemoteExtensionsInLocalWebWorker: boolean },
@@ -663,7 +673,15 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 
 		for (let attempt = 1; ; attempt++) {
 			try {
-				return await this._resolveAuthorityWithLogging(remoteAuthority);
+				const result = await this._resolveAuthorityWithLogging(remoteAuthority);
+				if (getRemoteAuthorityPrefix(remoteAuthority) !== remoteAuthority) { // otherwise it is just `host:port`
+					this._usesResolver = true;
+					const connection = this._remoteAgentService.getConnection();
+					if (connection) {
+						this._register(connection.onDidStateChange(e => this._reconnectionWait = e.type === PersistentConnectionEventType.ReconnectionWait ? e : undefined));
+					}
+				}
+				return result;
 			} catch (err) {
 				if (RemoteAuthorityResolverError.isNoResolverFound(err)) {
 					// There is no point in retrying if there is no resolver found
@@ -685,16 +703,31 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 
 	protected async _resolveAuthorityAgain(): Promise<void> {
 		const remoteAuthority = this._environmentService.remoteAuthority;
-		if (!remoteAuthority) {
+		if (!remoteAuthority || this._resolveAuthorityRequest || this._resolveAuthorityOnStart) {
+			// The request in progress, or the one after the start, is also the answer to this one
 			return;
 		}
 
+		const request = this._resolveAuthorityRequest = {};
 		this._remoteAuthorityResolverService._clearResolvedAuthority(remoteAuthority);
+		// The result is only kept if somebody has asked for it
+		this._remoteAuthorityResolverService.resolveAuthority(remoteAuthority).catch(() => { });
+
+		let setResult: () => void;
 		try {
 			const result = await this._resolveAuthorityWithLogging(remoteAuthority);
-			this._remoteAuthorityResolverService._setResolvedAuthority(result.authority, result.options);
+			setResult = () => this._remoteAuthorityResolverService._setResolvedAuthority(result.authority, result.options);
 		} catch (err) {
-			this._remoteAuthorityResolverService._setResolvedAuthorityError(remoteAuthority, err);
+			// An unknown error is not a decision of the resolver, so reconnecting goes on
+			const error = err instanceof RemoteAuthorityResolverError && err._code === RemoteAuthorityResolverErrorCode.Unknown
+				? new RemoteAuthorityResolverError(err._message, RemoteAuthorityResolverErrorCode.TemporarilyNotAvailable, err._detail)
+				: err;
+			setResult = () => this._remoteAuthorityResolverService._setResolvedAuthorityError(remoteAuthority, error);
+		}
+
+		if (this._resolveAuthorityRequest === request) { // otherwise the extension hosts were stopped meanwhile
+			this._resolveAuthorityRequest = undefined;
+			setResult();
 		}
 	}
 
@@ -755,7 +788,20 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 		return this._doStopExtensionHostsWithVeto(reason, auto);
 	}
 
-	protected async _doStopExtensionHosts(): Promise<void> {
+	protected _doStopExtensionHosts(): Promise<void> {
+		// Only once at a time, so that the local extension host is not stopped while the remote one still needs it
+		this._stopping ??= this._stopAllExtensionHosts().finally(() => this._stopping = undefined);
+		return this._stopping;
+	}
+
+	private async _stopAllExtensionHosts(): Promise<void> {
+		if (this._usesResolver && this._installedExtensionsReady.isOpen()) {
+			// The address ends with the extension host that has resolved it. From now on, everyone waits for the next one.
+			this._resolveAuthorityOnStart = true;
+			this._resolveAuthorityRequest = undefined;
+			this._remoteAuthorityResolverService._clearResolvedAuthority(this._environmentService.remoteAuthority!);
+		}
+
 		const previouslyActivatedExtensionIds: ExtensionIdentifier[] = [];
 		for (const extensionStatus of this._extensionStatus.values()) {
 			if (extensionStatus.activationStarted) {
@@ -898,6 +944,8 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 	protected _onExtensionHostCrashed(extensionHost: IExtensionHostManager, code: number, signal: string | null): void {
 		console.error(`Extension host (${extensionHost.friendyName}) terminated unexpectedly. Code: ${code}, Signal: ${signal}`);
 		if (extensionHost.kind === ExtensionHostKind.LocalProcess) {
+			// First, because stopping the others could wait for an answer through this one
+			this._extensionHostManagers.stopOne(extensionHost);
 			this._doStopExtensionHosts();
 		} else if (extensionHost.kind === ExtensionHostKind.Remote) {
 			if (signal) {
@@ -932,6 +980,10 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 			this._logExtensionHostCrash(extensionHost);
 			this._remoteCrashTracker.registerCrash();
 
+			if (this._resolveAuthorityOnStart) {
+				return; // all extension hosts are stopped, and start together
+			}
+
 			if (this._remoteCrashTracker.shouldAutomaticallyRestart()) {
 				this._logService.info(`Automatically restarting the remote extension host.`);
 				this._notificationService.status(nls.localize('extensionService.autoRestart', "The remote extension host terminated unexpectedly. Restarting..."), { hideAfter: 5000 });
@@ -942,6 +994,10 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 						telemetryId: NotificationActionTelemetryId.RestartExtensionHost,
 						label: nls.localize('restart', "Restart Remote Extension Host"),
 						run: () => {
+							if (this._resolveAuthorityOnStart) {
+								this.startExtensionHosts();
+								return;
+							}
 							this._startExtensionHostsIfNecessary(false, Array.from(this._allRequestedActivateEvents.keys()));
 						}
 					}], { telemetry: NotificationTelemetryId.RemoteExtensionHostCrashRepeated }
@@ -977,11 +1033,19 @@ export abstract class AbstractExtensionService extends Disposable implements IEx
 
 		const lock = await this._registry.acquireLock('startExtensionHosts');
 		try {
+			while (this._stopping) {
+				await this._stopping; // another restart has begun meanwhile
+			}
 			this._startExtensionHostsIfNecessary(false, Array.from(this._allRequestedActivateEvents.keys()));
+			if (this._resolveAuthorityOnStart) {
+				this._resolveAuthorityOnStart = false;
+				this._resolveAuthorityAgain(); // not awaited, because it can take long and needs the local extension host
+			}
 			this._startOnDemandExtensionHosts();
 
 			const localProcessExtensionHosts = this._getExtensionHostManagers(ExtensionHostKind.LocalProcess);
 			await Promise.all(localProcessExtensionHosts.map(extHost => extHost.ready()));
+			this._reconnectionWait?.skipWait(); // a new chance for a connection that was lost before
 		} finally {
 			lock.dispose();
 		}
@@ -1353,12 +1417,11 @@ class ExtensionHostCollection extends Disposable {
 		// See https://github.com/microsoft/vscode/issues/152204
 		// Dispose extension hosts in reverse creation order because the local extension host
 		// might be critical in sustaining a connection to the remote extension host
-		for (let i = this._extensionHostManagers.length - 1; i >= 0; i--) {
-			const manager = this._extensionHostManagers[i];
+		// One of them can crash and be removed while this waits for another one
+		for (let manager = this._extensionHostManagers.pop(); manager; manager = this._extensionHostManagers.pop()) {
 			await manager.extensionHost.disconnect();
 			manager.dispose();
 		}
-		this._extensionHostManagers = [];
 	}
 
 	/**

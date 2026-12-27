@@ -421,20 +421,21 @@ export async function connectRemoteAgentManagement(options: IConnectionOptions, 
 	);
 }
 
-export async function connectRemoteAgentExtensionHost(options: IConnectionOptions, startArguments: IRemoteExtensionHostStartParams): Promise<ExtensionHostPersistentConnection> {
+export async function connectRemoteAgentExtensionHost(options: IConnectionOptions, startArguments: IRemoteExtensionHostStartParams, token: CancellationToken): Promise<ExtensionHostPersistentConnection> {
 	return createInitialConnection(
 		options,
 		async (simpleOptions) => {
 			const { protocol, debugPort } = await doConnectRemoteAgentExtensionHost(simpleOptions, startArguments, CancellationToken.None);
 			return new ExtensionHostPersistentConnection(options, startArguments, simpleOptions.reconnectionToken, protocol, debugPort);
-		}
+		},
+		token
 	);
 }
 
 /**
  * Will attempt to connect 5 times. If it fails 5 consecutive times, it will give up.
  */
-async function createInitialConnection<T extends PersistentConnection, O extends RemoteConnection>(options: IConnectionOptions<O>, connectionFactory: (simpleOptions: ISimpleConnectionOptions<O>) => Promise<T>): Promise<T> {
+async function createInitialConnection<T extends PersistentConnection, O extends RemoteConnection>(options: IConnectionOptions<O>, connectionFactory: (simpleOptions: ISimpleConnectionOptions<O>) => Promise<T>, token: CancellationToken = CancellationToken.None): Promise<T> {
 	const MAX_ATTEMPTS = 5;
 
 	for (let attempt = 1; ; attempt++) {
@@ -444,6 +445,10 @@ async function createInitialConnection<T extends PersistentConnection, O extends
 			const result = await connectionFactory(simpleOptions);
 			return result;
 		} catch (err) {
+			if (token.isCancellationRequested) {
+				// The connection is not needed anymore, so this must not end the others
+				throw err;
+			}
 			if (attempt < MAX_ATTEMPTS) {
 				options.logService.error(`[remote-connection][attempt ${attempt}] An error occurred in initial connection! Will retry... Error:`);
 				options.logService.error(err);

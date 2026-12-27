@@ -97,8 +97,7 @@ export class RemoteAuthorityResolverService extends Disposable implements IRemot
 
 
 	_clearResolvedAuthority(authority: string): void {
-		if (this._resolveAuthorityRequests.has(authority)) {
-			this._resolveAuthorityRequests.get(authority)!.cancel();
+		if (this._resolveAuthorityRequests.get(authority)?.isSettled) {
 			this._resolveAuthorityRequests.delete(authority);
 		}
 	}
