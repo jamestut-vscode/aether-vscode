@@ -9,7 +9,7 @@ import { URI } from '../../../base/common/uri.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, dispose, IDisposable, markAsDisposed } from '../../../base/common/lifecycle.js';
 import { CheckboxUpdate, DataTransferDTO, ExtHostTreeViewsShape, MainThreadTreeViewsShape, TreeChildrenGroupDto } from './extHost.protocol.js';
-import { ITreeItem, TreeViewItemHandleArg, ITreeItemLabel, IRevealOptions, TreeCommand, TreeViewPaneHandleArg, ITreeItemCheckboxState, NoTreeViewError } from '../../common/views.js';
+import { ITreeItem, TreeViewItemHandleArg, ITreeItemLabel, IRevealOptions, TreeCommand, TreeViewPaneHandleArg, ITreeItemCheckboxState, NoTreeViewError, TreeDropPosition } from '../../common/views.js';
 import { ExtHostCommands, CommandsConverter } from './extHostCommands.js';
 import { asPromise } from '../../../base/common/async.js';
 import { toErrorMessage } from '../../../base/common/errorMessage.js';
@@ -95,8 +95,12 @@ export class ExtHostTreeViews extends Disposable implements ExtHostTreeViewsShap
 		const dragMimeTypes = options.dragAndDropController?.dragMimeTypes ?? [];
 		const hasHandleDrag = !!options.dragAndDropController?.handleDrag;
 		const hasHandleDrop = !!options.dragAndDropController?.handleDrop;
+		const dropPositions = options.dragAndDropController?.dropPositions;
+		if (dropPositions) {
+			checkProposedApiEnabled(extension, 'treeViewDropPosition');
+		}
 		const treeView = this._createExtHostTreeView(viewId, options, extension);
-		const proxyOptions = { showCollapseAll: !!options.showCollapseAll, canSelectMany: !!options.canSelectMany, dropMimeTypes, dragMimeTypes, hasHandleDrag, hasHandleDrop, manuallyManageCheckboxes: !!options.manageCheckboxStateManually };
+		const proxyOptions = { showCollapseAll: !!options.showCollapseAll, canSelectMany: !!options.canSelectMany, dropMimeTypes, dragMimeTypes, hasHandleDrag, hasHandleDrop, manuallyManageCheckboxes: !!options.manageCheckboxStateManually, dropPositions };
 		const registerPromise = this._proxy.$registerTreeViewDataProvider(viewId, proxyOptions);
 		const view = {
 			get onDidCollapseElement() { return treeView.onDidCollapseElement; },
@@ -197,7 +201,7 @@ export class ExtHostTreeViews extends Disposable implements ExtHostTreeViewsShap
 	}
 
 	async $handleDrop(destinationViewId: string, requestId: number, treeDataTransferDTO: DataTransferDTO, targetItemHandle: string | undefined, token: CancellationToken,
-		operationUuid?: string, sourceViewId?: string, sourceTreeItemHandles?: string[]): Promise<void> {
+		operationUuid?: string, sourceViewId?: string, sourceTreeItemHandles?: string[], position?: TreeDropPosition): Promise<void> {
 		const treeView = this._treeViews.get(destinationViewId);
 		if (!treeView) {
 			return Promise.reject(new NoTreeViewError(destinationViewId));
@@ -209,7 +213,7 @@ export class ExtHostTreeViews extends Disposable implements ExtHostTreeViewsShap
 		if ((sourceViewId === destinationViewId) && sourceTreeItemHandles) {
 			await this._addAdditionalTransferItems(treeDataTransfer, treeView, sourceTreeItemHandles, token, operationUuid);
 		}
-		return treeView.onDrop(treeDataTransfer, targetItemHandle, token);
+		return treeView.onDrop(treeDataTransfer, targetItemHandle, token, position);
 	}
 
 	private async _addAdditionalTransferItems(treeDataTransfer: vscode.DataTransfer, treeView: ExtHostTreeView<any>,
@@ -667,10 +671,13 @@ class ExtHostTreeView<T> extends Disposable {
 		return !!this._dndController?.handleDrag;
 	}
 
-	async onDrop(treeDataTransfer: vscode.DataTransfer, targetHandleOrNode: TreeItemHandle | undefined, token: CancellationToken): Promise<void> {
+	async onDrop(treeDataTransfer: vscode.DataTransfer, targetHandleOrNode: TreeItemHandle | undefined, token: CancellationToken, position?: TreeDropPosition): Promise<void> {
 		const target = targetHandleOrNode ? this.getExtensionElement(targetHandleOrNode) : undefined;
 		if ((!target && targetHandleOrNode) || !this._dndController?.handleDrop) {
 			return;
+		}
+		if (position) {
+			return asPromise(() => this._dndController?.handleDrop?.(target, treeDataTransfer, token, position));
 		}
 		return asPromise(() => this._dndController?.handleDrop
 			? this._dndController.handleDrop(target, treeDataTransfer, token)
