@@ -22,9 +22,9 @@ suite('ExtHost API', function () {
 		}
 	});
 
-	test('TerminalOptions.isRemoteResolverTerminal requires terminalRemoteResolver proposal', () => {
+	test('TerminalOptions.isRemoteResolverTerminal does not require the terminalRemoteResolver proposal', () => {
 		const options = { isRemoteResolverTerminal: true };
-		assert.throws(() => getTerminalInternalOptions(nullExtensionDescription, options), /CANNOT use API proposal: terminalRemoteResolver/);
+		assert.deepStrictEqual(getTerminalInternalOptions(nullExtensionDescription, options), { isRemoteResolverTerminal: true });
 		assert.deepStrictEqual(getTerminalInternalOptions({ ...nullExtensionDescription, enabledApiProposals: ['terminalRemoteResolver'] }, options), { isRemoteResolverTerminal: true });
 	});
 

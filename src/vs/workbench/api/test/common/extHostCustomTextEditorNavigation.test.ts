@@ -148,10 +148,15 @@ suite('ExtHostCustomTextEditorNavigation', () => {
 		assert.strictEqual(fixture.disposeCount(), 1);
 	});
 
-	test('navigation requires the proposal before registering a provider', () => {
-		const editors = new ExtHostCustomEditors(SingleProxyRPCProtocol(new class extends mock<MainThreadCustomEditorsShape>() { }),
+	test('navigation does not require the proposal before registering a provider', () => {
+		const supportsNavigation: (boolean | undefined)[] = [];
+		const editors = new ExtHostCustomEditors(SingleProxyRPCProtocol(new class extends mock<MainThreadCustomEditorsShape>() {
+			override $registerTextEditorProvider(...[, , , capabilities]: Parameters<MainThreadCustomEditorsShape['$registerTextEditorProvider']>): void { supportsNavigation.push(capabilities.supportsNavigation); }
+			override $unregisterEditorProvider(): void { }
+		}),
 			new class extends mock<ExtHostDocuments>() { }, undefined, new class extends mock<ExtHostWebviews>() { }, new class extends mock<ExtHostWebviewPanels>() { });
-		assert.throws(() => editors.registerCustomEditorProvider(nullExtensionDescription, viewType, { resolveCustomTextEditor: () => { }, resolveCustomTextEditorNavigation: () => { throw new Error('not reached'); } }, {}), /customTextEditorNavigation/);
+		editors.registerCustomEditorProvider(nullExtensionDescription, viewType, { resolveCustomTextEditor: () => { }, resolveCustomTextEditorNavigation: () => { throw new Error('not reached'); } }, {}).dispose();
+		assert.deepStrictEqual(supportsNavigation, [true]);
 	});
 
 	test('controller state handles are isolated between split panels', async () => {

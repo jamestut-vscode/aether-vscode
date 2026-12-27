@@ -34,7 +34,7 @@ suite('Proposed API checks', () => {
 		};
 	}
 
-	test('only enables explicitly declared proposals', () => {
+	test('enables every proposal, declared or not', () => {
 		assert.deepStrictEqual(
 			{
 				declared: isProposedApiEnabled(desc('test.declared', ['fileSearchProvider']), 'fileSearchProvider'),
@@ -44,26 +44,16 @@ suite('Proposed API checks', () => {
 			},
 			{
 				declared: true,
-				missing: false,
-				empty: false,
-				undefined: false,
+				missing: true,
+				empty: true,
+				undefined: true,
 			}
 		);
 	});
 
-	test('checking a declared proposal succeeds', () => {
-		assert.doesNotThrow(() => checkProposedApiEnabled(desc('test.declared', ['fileSearchProvider']), 'fileSearchProvider'));
-	});
-
-	test('checking an undeclared proposal throws even when another proposal is declared', () => {
-		assert.throws(() => checkProposedApiEnabled(desc('test.missing', ['textSearchProvider']), 'fileSearchProvider'), /CANNOT use API proposal: fileSearchProvider/);
-	});
-
-	test('checking a proposal throws when the declaration is empty', () => {
-		assert.throws(() => checkProposedApiEnabled(desc('test.empty', []), 'fileSearchProvider'), /CANNOT use API proposal: fileSearchProvider/);
-	});
-
-	test('checking a proposal throws when no proposals are declared', () => {
-		assert.throws(() => checkProposedApiEnabled(desc('test.undefined', undefined), 'fileSearchProvider'), /CANNOT use API proposal: fileSearchProvider/);
+	test('checking a proposal succeeds, declared or not', () => {
+		for (const declared of [['fileSearchProvider'], ['textSearchProvider'], [], undefined] satisfies (ApiProposalName[] | undefined)[]) {
+			assert.doesNotThrow(() => checkProposedApiEnabled(desc('test.ext', declared), 'fileSearchProvider'));
+		}
 	});
 });

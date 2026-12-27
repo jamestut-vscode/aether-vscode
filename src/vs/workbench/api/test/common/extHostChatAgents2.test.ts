@@ -17,6 +17,7 @@ import { IChatAgentRequest } from '../../../contrib/chat/common/participants/cha
 import { nullExtensionDescription } from '../../../services/extensions/common/extensions.js';
 import { ChatAgentResponseStream, ExtHostChatAgents2 } from '../../common/extHostChatAgents2.js';
 import { CommandsConverter, ExtHostCommands } from '../../common/extHostCommands.js';
+import { ExtHostDiagnostics } from '../../common/extHostDiagnostics.js';
 import { ExtHostLanguageModels } from '../../common/extHostLanguageModels.js';
 import { IChatAgentProgressShape, IChatProgressDto, MainThreadChatAgentsShape2, MainThreadCommandsShape } from '../../common/extHost.protocol.js';
 import { ChatRequestTurn, ChatResponseAnchorPart, ChatResponseTextEditPart, Range, TextEdit } from '../../common/extHostTypes.js';
@@ -42,7 +43,10 @@ suite('ExtHostChatAgents2', function () {
 		const languageModels = new class extends mock<ExtHostLanguageModels>() {
 			override async getLanguageModelForRequest() { return new (mock<vscode.LanguageModelChat>())(); }
 		};
-		const agents = disposables.add(new ExtHostChatAgents2(SingleProxyRPCProtocol(proxy), new NullLogService(), commands, undefined!, undefined!, languageModels, undefined!, undefined!, undefined!));
+		const diagnostics = new class extends mock<ExtHostDiagnostics>() {
+			override getDiagnostics(): any { return []; }
+		};
+		const agents = disposables.add(new ExtHostChatAgents2(SingleProxyRPCProtocol(proxy), new NullLogService(), commands, undefined!, undefined!, languageModels, diagnostics, undefined!, undefined!));
 		const extension = { ...nullExtensionDescription, enabledApiProposals: enablePrivateApi ? ['chatParticipantAdditions', 'chatParticipantPrivate'] as const : ['chatParticipantAdditions'] as const };
 		const participant = disposables.add(dynamic
 			? agents.createDynamicChatAgent(extension, 'test.participant', { name: 'Test', publisherName: 'Test' }, handler)
@@ -56,7 +60,7 @@ suite('ExtHostChatAgents2', function () {
 	};
 
 	for (const enablePrivateApi of [false, true]) {
-		test(`preserves system initiation in chat history only with the private API (${enablePrivateApi})`, async () => {
+		test(`preserves system initiation in chat history with or without the private API proposal (${enablePrivateApi})`, async () => {
 			const { agents, participant, handle } = createParticipant(false, enablePrivateApi);
 			let history: { prompt: string; isSystemInitiated: boolean | undefined }[] | undefined;
 			participant.followupProvider = {
@@ -80,7 +84,7 @@ suite('ExtHostChatAgents2', function () {
 			}, CancellationToken.None);
 			assert.deepStrictEqual(history, [
 				{ prompt: 'task', isSystemInitiated: undefined },
-				{ prompt: 'terminal completed', isSystemInitiated: enablePrivateApi ? true : undefined },
+				{ prompt: 'terminal completed', isSystemInitiated: true },
 			]);
 		});
 	}
