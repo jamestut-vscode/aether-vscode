@@ -123,6 +123,11 @@ export interface IGlobalEditorOptions {
 	 */
 	largeFileOptimizations?: boolean;
 	/**
+	 * Enable web workers and extensions to access large files.
+	 * Defaults to false.
+	 */
+	largeFileSync?: boolean;
+	/**
 	 * Controls whether completions should be computed based on words in the document.
 	 * Defaults to true.
 	 */

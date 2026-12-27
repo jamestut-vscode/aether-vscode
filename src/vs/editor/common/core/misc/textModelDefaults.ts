@@ -10,6 +10,7 @@ export const EDITOR_MODEL_DEFAULTS = {
 	detectIndentation: true,
 	trimAutoWhitespace: true,
 	largeFileOptimizations: true,
+	largeFileSync: false,
 	bracketPairColorizationOptions: {
 		enabled: true,
 		independentColorPoolPerBracketType: false,
