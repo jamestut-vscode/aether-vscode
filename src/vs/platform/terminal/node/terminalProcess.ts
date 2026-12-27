@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as fs from 'fs';
-import { exec } from 'child_process';
-import { timeout } from '../../../base/common/async.js';
+import { exec, execFile } from 'child_process';
+import { RunOnceScheduler, timeout } from '../../../base/common/async.js';
 import { encodeHex, VSBuffer } from '../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
@@ -17,6 +17,7 @@ import { localize } from '../../../nls.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
 import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
+import { isControlInput, ITerminalEchoReport, TerminalEchoState } from '../common/terminalEcho.js';
 import { ChildProcessMonitor } from './childProcessMonitor.js';
 import { getShellIntegrationInjection, IShellIntegrationConfigInjection, sanitizeEnvForLogging } from './terminalEnvironment.js';
 import { WindowsShellHelper } from './windowsShellHelper.js';
@@ -58,6 +59,14 @@ const enum Constants {
 	 * interval.
 	 */
 	KillSpawnSpacingDuration = 50,
+	/**
+	 * The maximum time to wait for each command of an echo state check.
+	 */
+	EchoCheckTimeout = 2000,
+	/**
+	 * The minimum time between echo state checks, and between a control input and the next check.
+	 */
+	EchoCheckInterval = 50,
 }
 
 const posixShellTypeMap = new Map<string, PosixShellType>([
@@ -99,6 +108,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		failedShellIntegrationActivation: false,
 		usedShellIntegrationInjection: undefined,
 		shellIntegrationInjectionFailureReason: undefined,
+		echoState: undefined,
 	};
 	private static _lastKillOrStart = 0;
 	private _exitCode: number | undefined;
@@ -117,11 +127,27 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 
 	private _isPtyPaused: boolean = false;
 	private _unacknowledgedCharCount: number = 0;
+	private _echoReport: ITerminalEchoReport | undefined;
+	private _isCheckingEcho: boolean = false;
+	private _shouldRecheckEcho: boolean = false;
+	private _lastEchoCheck: number = -Infinity;
+	private _lastControlInput: number = -Infinity;
+	private _controlInputCount: number = 0;
+	private readonly _echoCheckScheduler = this._register(new RunOnceScheduler(() => this._checkEchoState(), Constants.EchoCheckInterval));
 	get exitMessage(): string | undefined { return this._exitMessage; }
 
 	get currentTitle(): string { return this._windowsShellHelper?.shellTitle || this._currentTitle; }
 	get shellType(): TerminalShellType | undefined { return isWindows ? this._windowsShellHelper?.shellType : posixShellTypeMap.get(this._currentTitle) || generalShellTypeMap.get(this._currentTitle); }
 	get hasChildProcesses(): boolean { return this._childProcessMonitor?.hasChildProcesses || false; }
+	/** The number of control inputs received, always 0 when the echo state is not reported. */
+	get controlInputCount(): number { return this._controlInputCount; }
+	/** The last echo state, undefined until the first check and when it is not reported. */
+	get echoReport(): ITerminalEchoReport | undefined {
+		// After a newer control input the shell may not read the input anymore
+		return this._echoReport?.state === TerminalEchoState.On && this._echoReport.controlInputs !== this._controlInputCount
+			? { ...this._echoReport, state: TerminalEchoState.Confirm }
+			: this._echoReport;
+	}
 
 	private readonly _onProcessData = this._register(new Emitter<string>());
 	readonly onProcessData = this._onProcessData.event;
@@ -143,6 +169,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		 */
 		private readonly _executableEnv: IProcessEnvironment,
 		private readonly _options: ITerminalProcessOptions,
+		private readonly _reportEchoState: boolean,
 		@ILogService private readonly _logService: ILogService,
 		@IProductService private readonly _productService: IProductService
 	) {
@@ -347,6 +374,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 			}
 			this._windowsShellHelper?.checkShell();
 			this._childProcessMonitor?.handleOutput();
+			this._scheduleEchoCheck();
 		}));
 		this._register(ptyProcess.onExit(e => {
 			this._exitCode = e.exitCode;
@@ -367,6 +395,100 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 			this._register(dataListener);
 		}
 		this._setupTitlePolling(ptyProcess);
+		this._scheduleEchoCheck();
+	}
+
+	/**
+	 * Schedules a check of the echo state, at most one per interval. After a control input it waits
+	 * for a whole interval, so that the program the input was for had time to act on it.
+	 */
+	private _scheduleEchoCheck(): void {
+		if (this._reportEchoState && !isWindows && !this._echoCheckScheduler.isScheduled()) {
+			this._echoCheckScheduler.schedule(this._getEchoCheckDelay());
+		}
+	}
+
+	private _getEchoCheckDelay(): number {
+		return Math.max(0, Math.ceil(Math.max(this._lastEchoCheck, this._lastControlInput) + Constants.EchoCheckInterval - performance.now()));
+	}
+
+	private async _checkEchoState(): Promise<void> {
+		const ptyProcess = this._ptyProcess;
+		if (!ptyProcess || this._store.isDisposed || this._exitCode !== undefined) {
+			return;
+		}
+		// Only run one check at a time, any number of requests made meanwhile cause a single re-run
+		if (this._isCheckingEcho) {
+			this._shouldRecheckEcho = true;
+			return;
+		}
+		// Timers can fire slightly early
+		if (this._getEchoCheckDelay() > 0) {
+			this._scheduleEchoCheck();
+			return;
+		}
+		this._isCheckingEcho = true;
+		this._lastEchoCheck = performance.now();
+		const controlInputs = this.controlInputCount;
+		const state = await this._readEchoState(ptyProcess);
+		this._isCheckingEcho = false;
+		if (this._store.isDisposed || this._exitCode !== undefined) {
+			return;
+		}
+		// Clients wait for the report after a control input, so it is sent without a change too
+		if (state !== this._echoReport?.state || controlInputs !== this._echoReport.controlInputs) {
+			this._echoReport = { state, controlInputs };
+			this._onDidChangeProperty.fire({ type: ProcessPropertyType.EchoState, value: this._echoReport });
+		}
+		if (this._shouldRecheckEcho) {
+			this._shouldRecheckEcho = false;
+			this._scheduleEchoCheck();
+		}
+	}
+
+	private async _readEchoState(ptyProcess: IPty): Promise<TerminalEchoState> {
+		try {
+			// The path of the slave side, which node-pty leaves out of its typings
+			const ptyPath = (ptyProcess as { ptsName?: string }).ptsName;
+			if (!ptyPath) {
+				return TerminalEchoState.Confirm;
+			}
+			// The PATH on macOS can have GNU stty, which has no -f
+			const flags = new Set((isMacintosh
+				? await this._execEchoCheck('/bin/stty', ['-f', ptyPath, '-a'])
+				: await this._execEchoCheck('stty', ['-F', ptyPath, '-a'])).split(/[\s;]+/));
+			if (flags.has('icanon') && flags.has('-echo')) {
+				return TerminalEchoState.Off;
+			}
+			// Line editors turn off ICANON and ECHO and read Enter as CR: bash turns off ICRNL,
+			// zsh swaps CR and NL. That tells them from `read -s -n 1`, which hides the input. They keep
+			// OPOST, unlike programs that pass the input on, such as ssh in place of the shell.
+			const isLineEditor = flags.has('-icanon') && flags.has('-echo') && flags.has('opost') && (flags.has('-icrnl') || flags.has('inlcr'));
+			// The `read -s` of fish hides the input with the same line editor and flags as its prompt
+			const isFish = /^-?fish$/.test(path.basename(ptyProcess.process));
+			if (isLineEditor && !isFish && await this._getForegroundProcessGroup(ptyProcess.pid) === ptyProcess.pid) {
+				return TerminalEchoState.On;
+			}
+		} catch (e) {
+			// Expected when the pty closed in the meantime
+			this._logService.trace('Could not check the echo state of the terminal', e);
+		}
+		return TerminalEchoState.Confirm;
+	}
+
+	private async _getForegroundProcessGroup(pid: number): Promise<number> {
+		if (isLinux) {
+			// The name in the second field can have spaces and parentheses, tpgid is the 8th field
+			const stat = await fs.promises.readFile(`/proc/${pid}/stat`, 'utf8');
+			return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[5]);
+		}
+		return Number(await this._execEchoCheck('/bin/ps', ['-o', 'tpgid=', '-p', String(pid)]));
+	}
+
+	private _execEchoCheck(command: string, args: string[]): Promise<string> {
+		return new Promise((resolve, reject) => {
+			execFile(command, args, { timeout: Constants.EchoCheckTimeout }, (error, stdout) => error ? reject(error) : resolve(stdout));
+		});
 	}
 
 	private _setupTitlePolling(ptyProcess: IPty) {
@@ -500,6 +622,13 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 			this._ptyProcess!.write(data);
 		}
 		this._childProcessMonitor?.handleInput();
+		if (this._reportEchoState && !isWindows && isControlInput(data)) {
+			this._controlInputCount++;
+			this._lastControlInput = performance.now();
+			// Any earlier check would not account for this input
+			this._echoCheckScheduler.cancel();
+		}
+		this._scheduleEchoCheck();
 	}
 
 	sendSignal(signal: string): void {

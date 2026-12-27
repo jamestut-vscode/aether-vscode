@@ -179,6 +179,10 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 	readonly onDidRequestRefreshDimensions = this._onDidRequestRefreshDimensions.event;
 	private readonly _onDidChangeFindResults = this._register(new Emitter<{ resultIndex: number; resultCount: number }>());
 	readonly onDidChangeFindResults = this._onDidChangeFindResults.event;
+	private readonly _onWillMoveLines = this._register(new Emitter<void>());
+	readonly onWillMoveLines = this._onWillMoveLines.event;
+	private readonly _onDidClearBuffer = this._register(new Emitter<void>());
+	readonly onDidClearBuffer = this._onDidClearBuffer.event;
 	private readonly _onBeforeSearch = this._register(new Emitter<void>());
 	readonly onBeforeSearch = this._onBeforeSearch.event;
 	private readonly _onAfterSearch = this._register(new Emitter<void>());
@@ -564,6 +568,9 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 
 	resize(columns: number, rows: number): void {
 		this._logService.debug('resizing', columns, rows);
+		if (columns !== this.raw.cols || rows !== this.raw.rows) {
+			this._onWillMoveLines.fire();
+		}
 		this.raw.resize(columns, rows);
 	}
 
@@ -815,6 +822,16 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 	}
 
 	clearBuffer(): void {
+		this._onWillMoveLines.fire();
+		if (this._core._writeBuffer._pendingData > 0) {
+			// Pending output can position the cursor on rows as they are before the clear
+			this.raw.write('', () => this._clearBuffer());
+		} else {
+			this._clearBuffer();
+		}
+	}
+
+	private _clearBuffer(): void {
 		const isNormalBuffer = this.raw.buffer.active.type === 'normal';
 		// Clearing the alternate buffer leaves the normal buffer's output and markers intact.
 		if (isNormalBuffer) {
@@ -829,6 +846,7 @@ export class XtermTerminal extends Disposable implements IXtermTerminal, IDetach
 			this._capabilities.get(TerminalCapability.CommandDetection)?.handlePromptStart();
 			this._capabilities.get(TerminalCapability.CommandDetection)?.handleCommandStart();
 		}
+		this._onDidClearBuffer.fire();
 		this._accessibilitySignalService.playSignal(AccessibilitySignal.clear);
 	}
 

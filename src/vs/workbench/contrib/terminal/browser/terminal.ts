@@ -1437,6 +1437,17 @@ export interface IXtermTerminal extends IDisposable {
 	readonly onAfterSearch: Event<void>;
 
 	/**
+	 * Fires before a clear or a resize moves lines in the buffer. What a listener writes is parsed
+	 * before that happens.
+	 */
+	readonly onWillMoveLines: Event<void>;
+
+	/**
+	 * Fires after the buffer was cleared.
+	 */
+	readonly onDidClearBuffer: Event<void>;
+
+	/**
 	 * Fires before a search is performed.
 	 */
 	readonly onBeforeSearch: Event<void>;

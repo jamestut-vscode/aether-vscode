@@ -28,6 +28,7 @@ export abstract class BasePty extends Disposable implements Partial<ITerminalChi
 		failedShellIntegrationActivation: false,
 		usedShellIntegrationInjection: undefined,
 		shellIntegrationInjectionFailureReason: undefined,
+		echoState: undefined,
 	};
 	protected readonly _lastDimensions: { cols: number; rows: number } = { cols: -1, rows: -1 };
 	protected _inReplay = false;
