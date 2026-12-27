@@ -84,6 +84,14 @@ export class ManagementConnection {
 		this._log(`New connection established.`);
 	}
 
+	/**
+	 * Whether the client can be reached now, as opposed to a client that may still reconnect.
+	 */
+	public isConnected(): boolean {
+		// A lost connection can take long to close, but a connected client sends keep-alive messages all the time
+		return !this._disconnectRunner1.isScheduled() && this.protocol.getMillisSinceLastIncomingData() < ProtocolConstants.TimeoutTime;
+	}
+
 	private _log(_str: string): void {
 		this._logService.info(`[${this._remoteAddress}][${this._reconnectionToken.substr(0, 8)}][ManagementConnection] ${_str}`);
 	}
