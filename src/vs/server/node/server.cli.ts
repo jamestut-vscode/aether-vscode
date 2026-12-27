@@ -30,6 +30,7 @@ import { hasAgentCommand } from './server.cliAgent.js';
 interface ProductDescription {
 	productName: string;
 	version: string;
+	ipcVersion: string;
 	commit: string;
 	executableName: string;
 }
@@ -137,7 +138,7 @@ export async function main(desc: ProductDescription, args: string[]): Promise<vo
 	const verbose = !!parsedArgs['verbose'];
 
 	if (parsedArgs.help) {
-		console.log(buildHelpMessage(desc.productName, desc.executableName, desc.version, options));
+		console.log(buildHelpMessage(desc.productName, desc.executableName, desc.version, desc.ipcVersion, options));
 		return;
 	}
 	if (parsedArgs.version) {
@@ -525,7 +526,7 @@ function getAppRoot() {
 	return dirname(FileAccess.asFileUri('').fsPath);
 }
 
-const [, , productName, version, commit, executableName, ...remainingArgs] = process.argv;
-main({ productName, version, commit, executableName }, remainingArgs).then(null, err => {
+const [, , productName, version, ipcVersion, commit, executableName, ...remainingArgs] = process.argv;
+main({ productName, version, ipcVersion, commit, executableName }, remainingArgs).then(null, err => {
 	console.error(err.message || err.stack || err);
 });
