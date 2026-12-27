@@ -4,10 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { execFile, exec } from 'child_process';
-import { AutoOpenBarrier, ProcessTimeRunOnceScheduler, Promises, Queue, timeout } from '../../../base/common/async.js';
+import { AutoOpenBarrier, disposableTimeout, ProcessTimeRunOnceScheduler, Promises, Queue, timeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { Emitter, Event } from '../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { IProcessEnvironment, isLinux, isWindows, OperatingSystem, OS } from '../../../base/common/platform.js';
 import { URI } from '../../../base/common/uri.js';
 import { getSystemShell } from '../../../base/node/shell.js';
@@ -160,7 +160,8 @@ export class PtyService extends Disposable implements IPtyService {
 		private readonly _logService: ILogService,
 		private readonly _productService: IProductService,
 		private readonly _reconnectConstants: IReconnectConstants,
-		private readonly _simulatedLatency: number
+		private readonly _simulatedLatency: number,
+		private readonly _reportEchoState: boolean = false
 	) {
 		super();
 
@@ -335,7 +336,7 @@ export class PtyService extends Disposable implements IPtyService {
 			throw new Error('Attempt to create a process when attach object was provided');
 		}
 		const id = ++this._lastPtyId;
-		const process = new TerminalProcess(shellLaunchConfig, cwd, cols, rows, env, executableEnv, options, this._logService, this._productService);
+		const process = new TerminalProcess(shellLaunchConfig, cwd, cols, rows, env, executableEnv, options, this._reportEchoState, this._logService, this._productService);
 		const processLaunchOptions: IPersistentTerminalProcessLaunchConfig = {
 			env,
 			executableEnv,
@@ -448,14 +449,13 @@ export class PtyService extends Disposable implements IPtyService {
 		return this._ptys.get(id)?.shutdown(immediate);
 	}
 	@traceRpc
-	async input(id: number, data: string): Promise<void> {
+	async input(id: number, data: string): Promise<number> {
 		const pty = this._throwIfNoPty(id);
-		if (pty) {
-			for (const contrib of this._contributions) {
-				contrib.handleProcessInput(id, data);
-			}
-			pty.input(data);
+		for (const contrib of this._contributions) {
+			contrib.handleProcessInput(id, data);
 		}
+		// The client relies on the reply coming after the output caused by this input
+		return pty.inputAndFlush(data);
 	}
 	@traceRpc
 	async sendSignal(id: number, signal: string): Promise<void> {
@@ -707,6 +707,11 @@ const enum InteractionState {
 	Session = 'Session'
 }
 
+const enum Constants {
+	/** The longest to wait for output caused by input, before replying to it. */
+	InputOutputTimeout = 5
+}
+
 class PersistentTerminalProcess extends Disposable {
 
 	private readonly _bufferer: TerminalDataBufferer;
@@ -744,6 +749,8 @@ class PersistentTerminalProcess extends Disposable {
 	private _titleSource: TitleEventSource = TitleEventSource.Process;
 	private _serializer: ITerminalSerializer;
 	private _wasRevived: boolean;
+	private _hasExited = false;
+	private _inputQueue: Promise<void> = Promise.resolve();
 	private _fixedDimensions: IFixedTerminalDimensions | undefined;
 
 	get pid(): number { return this._pid; }
@@ -828,7 +835,10 @@ class PersistentTerminalProcess extends Disposable {
 			this._logService.info(`Persistent process "${this._persistentProcessId}": The short reconnection grace time of ${printTime(reconnectConstants.shortGraceTime)} has expired, shutting down pid ${this._pid}`);
 			this.shutdown(true);
 		}, reconnectConstants.shortGraceTime));
-		this._register(this._terminalProcess.onProcessExit(() => this._bufferer.stopBuffering(this._persistentProcessId)));
+		this._register(this._terminalProcess.onProcessExit(() => {
+			this._hasExited = true;
+			this._bufferer.stopBuffering(this._persistentProcessId);
+		}));
 		this._register(this._terminalProcess.onProcessReady(e => {
 			this._pid = e.pid;
 			this._cwd = e.cwd;
@@ -903,6 +913,9 @@ class PersistentTerminalProcess extends Disposable {
 		this._onProcessReady.fire({ pid: this._pid, cwd: this._cwd, windowsPty: this._terminalProcess.getWindowsPty() });
 		this._onDidChangeProperty.fire({ type: ProcessPropertyType.Title, value: this._terminalProcess.currentTitle });
 		this._onDidChangeProperty.fire({ type: ProcessPropertyType.ShellType, value: this._terminalProcess.shellType });
+		if (this._terminalProcess.echoReport) {
+			this._onDidChangeProperty.fire({ type: ProcessPropertyType.EchoState, value: this._terminalProcess.echoReport });
+		}
 		this.triggerReplay();
 		return undefined;
 	}
@@ -917,6 +930,40 @@ class PersistentTerminalProcess extends Disposable {
 		}
 		return this._terminalProcess.input(data);
 	}
+	/**
+	 * Writes the input and resolves once the output it caused has been flushed, with the number of
+	 * control inputs up to this one. Inputs run one at a time, so the output of one does not
+	 * resolve the next one.
+	 */
+	inputAndFlush(data: string): Promise<number> {
+		return this._queueInput(async () => {
+			this.input(data);
+			const controlInputs = this._terminalProcess.controlInputCount;
+			await this._flushDataAfterInput();
+			return controlInputs;
+		});
+	}
+	private _queueInput<T>(write: () => Promise<T>): Promise<T> {
+		const result = this._inputQueue.then(write);
+		// A failed input must not block the ones after it
+		this._inputQueue = result.then(() => { }, () => { });
+		return result;
+	}
+	private async _flushDataAfterInput(): Promise<void> {
+		// Exit flushes the remaining output by itself
+		if (this._hasExited || this._store.isDisposed) {
+			return;
+		}
+		// The echo takes a moment to come back, so wait for the next output. Some keys cause none,
+		// which the timeout covers. The bufferer subscribed first, so it has the data by then.
+		const store = new DisposableStore();
+		await new Promise<void>(resolve => {
+			store.add(this._terminalProcess.onProcessData(() => resolve()));
+			store.add(disposableTimeout(resolve, Constants.InputOutputTimeout));
+		});
+		store.dispose();
+		this._bufferer.flushBuffer(this._persistentProcessId);
+	}
 	sendSignal(signal: string): void {
 		if (this._inReplay) {
 			return;
@@ -924,7 +971,8 @@ class PersistentTerminalProcess extends Disposable {
 		return this._terminalProcess.sendSignal(signal);
 	}
 	writeBinary(data: string): Promise<void> {
-		return this._terminalProcess.processBinary(data);
+		// Queued as well to keep the order of the inputs
+		return this._queueInput(() => this._terminalProcess.processBinary(data));
 	}
 	resize(cols: number, rows: number, pixelWidth?: number, pixelHeight?: number): void {
 		if (this._inReplay) {

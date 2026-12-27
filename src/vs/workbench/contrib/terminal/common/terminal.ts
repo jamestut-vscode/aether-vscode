@@ -15,6 +15,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import { ISerializedCommandDetectionCapability, ITerminalCapabilityStore } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { IMergedEnvironmentVariableCollection } from '../../../../platform/terminal/common/environmentVariable.js';
 import { ICreateContributedTerminalProfileOptions, IExtensionTerminalProfile, IFixedTerminalDimensions, ITerminalLaunchResult, IProcessDataEvent, IProcessProperty, IProcessPropertyMap, IProcessReadyEvent, IProcessReadyWindowsPty, IShellLaunchConfig, ITerminalBackend, ITerminalContributions, ITerminalEnvironment, ITerminalLaunchError, ITerminalProfile, ITerminalProfileObject, ITerminalTabAction, ProcessPropertyType, TerminalIcon, TerminalLocationConfigValue, TitleEventSource } from '../../../../platform/terminal/common/terminal.js';
+import type { ITerminalEchoReport } from '../../../../platform/terminal/common/terminalEcho.js';
 import { AccessibilityCommandId } from '../../accessibility/common/accessibilityCommands.js';
 import { IEnvironmentVariableInfo } from './environmentVariable.js';
 import { IExtensionPointDescriptor } from '../../../services/extensions/common/extensionsRegistry.js';
@@ -284,10 +285,37 @@ export interface ITerminalProcessInfo {
 
 export const isTerminalProcessManager = (t: ITerminalProcessInfo | ITerminalProcessManager): t is ITerminalProcessManager => typeof (t as ITerminalProcessManager).write === 'function';
 
+export interface ITerminalInputAck {
+	/** The sequence number of the input. */
+	readonly seq: number;
+	/** The number of control inputs the current process received so far, undefined if the input did not reach it. */
+	readonly controlInputs?: number;
+	/** Whether sending the input failed, so that it is not known whether it was received. */
+	readonly failed?: boolean;
+}
+
 export interface ITerminalProcessManager extends IDisposable, ITerminalProcessInfo {
 	readonly processTraits: IProcessReadyEvent | undefined;
 	readonly processReadyTimestamp: number;
-
+	/**
+	 * The last echo state from the backend, undefined until the current process reports one.
+	 */
+	readonly echoReport: ITerminalEchoReport | undefined;
+	/**
+	 * Fires for every report, also without a change, and with undefined for a new process.
+	 */
+	readonly onDidReportEcho: Event<ITerminalEchoReport | undefined>;
+	/**
+	 * Fires synchronously in `write()` with the input and its sequence number, which starts at 1
+	 * and only ever increases, also across relaunches.
+	 */
+	readonly onDidWriteInput: Event<{ data: string; seq: number }>;
+	/** The sequence number of the last input if the backend has not replied to it yet. */
+	readonly pendingInputSeq: number | undefined;
+	/**
+	 * Fires once the backend has replied to an input, which also covers all inputs before it.
+	 */
+	readonly onDidInputAck: Event<ITerminalInputAck>;
 	readonly onPtyDisconnect: Event<void>;
 	readonly onPtyReconnect: Event<void>;
 

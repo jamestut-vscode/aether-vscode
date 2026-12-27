@@ -84,7 +84,8 @@ async function startPtyHost() {
 	server.registerChannel(TerminalIpcChannels.Heartbeat, ProxyChannel.fromService(heartbeatService, disposables));
 
 	// Init pty service
-	const ptyService = new PtyService(logService, productService, reconnectConstants, simulatedLatency);
+	// Only remote terminals use local echo, and their pty host is not a utility process
+	const ptyService = new PtyService(logService, productService, reconnectConstants, simulatedLatency, !_isUtilityProcess);
 	const ptyServiceChannel = ProxyChannel.fromService(ptyService, disposables);
 	server.registerChannel(TerminalIpcChannels.PtyHost, ptyServiceChannel);
 

@@ -5,10 +5,8 @@
 
 import type { Terminal as RawXtermTerminal } from '@xterm/xterm';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { IConfigurationService, isConfigured } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { logSettingExperimentTrigger } from '../../../../../platform/telemetry/common/experimentTrigger.js';
-import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { ITerminalContribution, ITerminalInstance, IXtermTerminal } from '../../../terminal/browser/terminal.js';
 import { registerTerminalContribution, type ITerminalContributionContext } from '../../../terminal/browser/terminalExtensions.js';
 import { TERMINAL_CONFIG_SECTION } from '../../../terminal/common/terminal.js';
@@ -27,8 +25,7 @@ class TerminalTypeAheadContribution extends DisposableStore implements ITerminal
 	constructor(
 		private readonly _ctx: ITerminalContributionContext,
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
-		@IInstantiationService private readonly _instantiationService: IInstantiationService,
-		@ITelemetryService private readonly _telemetryService: ITelemetryService
+		@IInstantiationService private readonly _instantiationService: IInstantiationService
 	) {
 		super();
 		this.add(toDisposable(() => this._addon?.dispose()));
@@ -42,6 +39,10 @@ class TerminalTypeAheadContribution extends DisposableStore implements ITerminal
 			}
 		}));
 
+		// These move lines without any output that the addon could see
+		this.add(xterm.onWillMoveLines(() => this._addon?.handleWillMoveLines()));
+		this.add(xterm.onDidClearBuffer(() => this._addon?.handleDidClear()));
+
 		// Reset the addon when the terminal launches or relaunches
 		this.add(this._ctx.processManager.onProcessReady(() => {
 			this._addon?.reset();
@@ -49,20 +50,13 @@ class TerminalTypeAheadContribution extends DisposableStore implements ITerminal
 	}
 
 	private _loadTypeAheadAddon(xterm: RawXtermTerminal): void {
-		const isRemote = !!this._ctx.processManager.remoteAuthority || !!this._ctx.instance.shellLaunchConfig.isRemotePty;
-		if (isRemote && !isConfigured(this._configurationService.inspect(TerminalTypeAheadSettingId.LocalEchoEnabled))) {
-			logSettingExperimentTrigger(this._telemetryService, TerminalTypeAheadSettingId.LocalEchoEnabled);
-		}
 		const enabled = this._configurationService.getValue<ITerminalTypeAheadConfiguration>(TERMINAL_CONFIG_SECTION).localEchoEnabled;
-		if (enabled === 'off' || enabled === 'auto' && !isRemote) {
+		if (enabled !== 'on' || !this._ctx.processManager.remoteAuthority) {
 			this._addon?.dispose();
 			this._addon = undefined;
 			return;
 		}
-		if (this._addon) {
-			return;
-		}
-		if (enabled === 'on' || (enabled === 'auto' && isRemote)) {
+		if (!this._addon) {
 			this._addon = this._instantiationService.createInstance(TypeAheadAddon, this._ctx.processManager);
 			xterm.loadAddon(this._addon);
 		}

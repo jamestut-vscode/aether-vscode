@@ -64,14 +64,12 @@ export class RemotePty extends BasePty implements ITerminalChildProcess {
 		});
 	}
 
-	input(data: string): void {
+	input(data: string): void | Promise<number> {
 		if (this._inReplay) {
 			return;
 		}
 
-		this._startBarrier.wait().then(_ => {
-			this._remoteTerminalChannel.input(this.id, data);
-		});
+		return this._startBarrier.wait().then(() => this._remoteTerminalChannel.input(this.id, data));
 	}
 
 	sendSignal(signal: string): void {

@@ -10,6 +10,7 @@ import { URI, UriComponents } from '../../../base/common/uri.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { IPtyHostProcessReplayEvent, ISerializedCommandDetectionCapability, ITerminalCapabilityStore, type ITerminalCommand } from './capabilities/capabilities.js';
 import { IGetTerminalLayoutInfoArgs, IProcessDetails, ISetTerminalLayoutInfoArgs } from './terminalProcess.js';
+import type { ITerminalEchoReport } from './terminalEcho.js';
 import { ThemeIcon } from '../../../base/common/themables.js';
 import { ISerializableEnvironmentVariableCollections } from './environmentVariable.js';
 import { IWorkspaceFolder } from '../../workspace/common/workspace.js';
@@ -269,6 +270,7 @@ export const enum ProcessPropertyType {
 	FailedShellIntegrationActivation = 'failedShellIntegrationActivation',
 	UsedShellIntegrationInjection = 'usedShellIntegrationInjection',
 	ShellIntegrationInjectionFailureReason = 'shellIntegrationInjectionFailureReason',
+	EchoState = 'echoState',
 }
 
 export interface IProcessProperty<T extends ProcessPropertyType = ProcessPropertyType> {
@@ -288,6 +290,7 @@ export interface IProcessPropertyMap {
 	[ProcessPropertyType.FailedShellIntegrationActivation]: boolean | undefined;
 	[ProcessPropertyType.UsedShellIntegrationInjection]: boolean | undefined;
 	[ProcessPropertyType.ShellIntegrationInjectionFailureReason]: ShellIntegrationInjectionFailureReason | undefined;
+	[ProcessPropertyType.EchoState]: ITerminalEchoReport | undefined;
 }
 
 export interface IFixedTerminalDimensions {
@@ -353,7 +356,11 @@ export interface IPtyService {
 
 	start(id: number): Promise<ITerminalLaunchError | ITerminalLaunchResult | undefined>;
 	shutdown(id: number, immediate: boolean): Promise<void>;
-	input(id: number, data: string): Promise<void>;
+	/**
+	 * Replies after the output caused by the input, with the number of control inputs received so
+	 * far (see {@link ITerminalEchoReport.controlInputs}).
+	 */
+	input(id: number, data: string): Promise<number>;
 	sendSignal(id: number, signal: string): Promise<void>;
 	resize(id: number, cols: number, rows: number, pixelWidth?: number, pixelHeight?: number): Promise<void>;
 	clearBuffer(id: number): Promise<void>;
@@ -864,7 +871,11 @@ export interface ITerminalChildProcess {
 	 * be given some time to make sure no additional data comes through.
 	 */
 	shutdown(immediate: boolean): void;
-	input(data: string): void;
+	/**
+	 * A returned promise resolves once the backend has replied to the input, with the number of
+	 * control inputs it received so far. It resolves to undefined if the input was not sent.
+	 */
+	input(data: string): void | Promise<number | undefined>;
 	sendSignal(signal: string): void;
 	processBinary(data: string): Promise<void>;
 	resize(cols: number, rows: number, pixelWidth?: number, pixelHeight?: number): void;

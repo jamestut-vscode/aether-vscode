@@ -245,7 +245,7 @@ export class PtyHostService extends Disposable implements IPtyHostService {
 	shutdown(id: number, immediate: boolean): Promise<void> {
 		return this._proxy.shutdown(id, immediate);
 	}
-	input(id: number, data: string): Promise<void> {
+	input(id: number, data: string): Promise<number> {
 		return this._proxy.input(id, data);
 	}
 	sendSignal(id: number, signal: string): Promise<void> {
