@@ -94,8 +94,14 @@ class BrowserWebSocket extends Disposable implements IWebSocket {
 
 			if (this._queue.length > 0) {
 				enqueue(this._queue.shift()!);
+			} else {
+				fireCloseWhenRead?.();
 			}
 		};
+
+		// Reading is asynchronous, so the last messages can still be unread when the socket closes.
+		// They can say why it closes, so they have to come first.
+		let fireCloseWhenRead: (() => void) | undefined;
 
 		const enqueue = (blob: Blob) => {
 			if (this._isReading) {
@@ -173,7 +179,12 @@ class BrowserWebSocket extends Disposable implements IWebSocket {
 				}
 			}
 
-			this._onClose.fire({ code: e.code, reason: e.reason, wasClean: e.wasClean, event: e });
+			const fireClose = () => this._onClose.fire({ code: e.code, reason: e.reason, wasClean: e.wasClean, event: e });
+			if (this._isReading) {
+				fireCloseWhenRead = fireClose;
+			} else {
+				fireClose();
+			}
 		}));
 
 		this._register(dom.addDisposableListener(this._socket, 'error', (err) => {

@@ -4,8 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { IChannel, IServerChannel, getDelayedChannel, IPCLogger } from '../../../../base/parts/ipc/common/ipc.js';
-import { Client } from '../../../../base/parts/ipc/common/ipc.net.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { IChannel, IPCClient, IServerChannel, IPCLogger } from '../../../../base/parts/ipc/common/ipc.js';
 import { IWorkbenchEnvironmentService } from '../../environment/common/environmentService.js';
 import { ConnectionGainEvent, connectRemoteAgentManagement, IConnectionOptions, ManagementPersistentConnection, PersistentConnectionEvent } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import { IExtensionHostExitInfo, IRemoteAgentConnection, IRemoteAgentService } from './remoteAgentService.js';
@@ -13,7 +13,7 @@ import { IRemoteAuthorityResolverService } from '../../../../platform/remote/com
 import { RemoteAgentConnectionContext, IRemoteAgentEnvironment } from '../../../../platform/remote/common/remoteAgentEnvironment.js';
 import { RemoteExtensionEnvironmentChannelClient } from './remoteAgentEnvironmentChannel.js';
 import { IDiagnosticInfoOptions, IDiagnosticInfo } from '../../../../platform/diagnostics/common/diagnostics.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { ISignService } from '../../../../platform/sign/common/sign.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { ITelemetryData, TelemetryLevel } from '../../../../platform/telemetry/common/telemetry.js';
@@ -154,7 +154,9 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 	public readonly onDidStateChange = this._onDidStateChange.event;
 
 	readonly remoteAuthority: string;
-	private _connection: Promise<Client<RemoteAgentConnectionContext>> | null;
+	private _connection: Promise<IPCClient<RemoteAgentConnectionContext>> | null;
+	/** Set together with {@link _connection}, and usable before it is connected. */
+	private _client: IPCClient<RemoteAgentConnectionContext> | undefined;
 	private _managementConnection: ManagementPersistentConnection | null = null;
 
 	get isConnected(): boolean {
@@ -180,7 +182,21 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 	end: () => Promise<void> = () => Promise.resolve();
 
 	getChannel<T extends IChannel>(channelName: string): T {
-		return <T>getDelayedChannel(this._getOrCreateConnection().then(c => c.getChannel(channelName)));
+		const connection = this._getOrCreateConnection();
+		const channel = this._client!.getChannel(channelName);
+		// Requests are sent at once, also while connecting. The callers still see the connection first and then the
+		// result, even though both can arrive together.
+		const result: IChannel = {
+			call<R>(command: string, arg?: unknown, cancellationToken?: CancellationToken): Promise<R> {
+				const answer = channel.call<R>(command, arg, cancellationToken);
+				answer.catch(() => { }); // reported below
+				return connection.then(() => answer);
+			},
+			listen<R>(event: string, arg?: unknown): Event<R> {
+				return channel.listen<R>(event, arg);
+			}
+		};
+		return result as T;
 	}
 
 	withChannel<T extends IChannel, R>(channelName: string, callback: (channel: T) => Promise<R>): Promise<R> {
@@ -213,14 +229,14 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 		}
 	}
 
-	private _getOrCreateConnection(): Promise<Client<RemoteAgentConnectionContext>> {
+	private _getOrCreateConnection(): Promise<IPCClient<RemoteAgentConnectionContext>> {
 		if (!this._connection) {
 			this._connection = this._createConnection();
 		}
 		return this._connection;
 	}
 
-	private async _createConnection(): Promise<Client<RemoteAgentConnectionContext>> {
+	private async _createConnection(): Promise<IPCClient<RemoteAgentConnectionContext>> {
 		let firstCall = true;
 		const options: IConnectionOptions = {
 			ipcVersion: this._ipcVersion,
@@ -244,7 +260,9 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 		let connection: ManagementPersistentConnection;
 		const start = Date.now();
 		try {
-			connection = this._register(await connectRemoteAgentManagement(options, this.remoteAuthority, `renderer`));
+			const result = connectRemoteAgentManagement(options, this.remoteAuthority, `renderer`);
+			this._client = result.client;
+			connection = this._register(await result.connection);
 			this._managementConnection = connection;
 		} finally {
 			this._initialConnectionMs = Date.now() - start;
