@@ -15,7 +15,7 @@ import { URI } from '../../../base/common/uri.js';
 import * as pfs from '../../../base/node/pfs.js';
 import { ISocket, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
 import { ILogService } from '../../../platform/log/common/log.js';
-import { ManagedSocket, RemoteSocketHalf, connectManagedSocket } from '../../../platform/remote/common/managedSocket.js';
+import { ManagedSocket, RemoteSocketHalf } from '../../../platform/remote/common/managedSocket.js';
 import { ManagedRemoteConnection } from '../../../platform/remote/common/remoteAuthorityResolver.js';
 import { ISignService } from '../../../platform/sign/common/sign.js';
 import { isAllInterfaces, isLocalhost } from '../../../platform/tunnel/common/tunnel.js';
@@ -392,7 +392,7 @@ export class ExtHostManagedSocket extends ManagedSocket {
 	public static connect(
 		passing: vscode.ManagedMessagePassing,
 		path: string, query: string, debugLabel: string,
-	): Promise<ExtHostManagedSocket> {
+	): ExtHostManagedSocket {
 		const d = new DisposableStore();
 		const half: RemoteSocketHalf = {
 			onClose: d.add(new Emitter()),
@@ -410,7 +410,8 @@ export class ExtHostManagedSocket extends ManagedSocket {
 
 		const socket = new ExtHostManagedSocket(passing, debugLabel, half);
 		socket._register(d);
-		return connectManagedSocket(socket, path, query, debugLabel, half);
+		socket.connect(path, query);
+		return socket;
 	}
 
 	constructor(
