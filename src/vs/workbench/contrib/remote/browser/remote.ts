@@ -728,13 +728,13 @@ class VisibleProgress {
 		}
 	}
 
-	public report(message?: string) {
+	public report(message?: string, increment?: number) {
 		if (message) {
 			this._lastReport = message;
 		}
 
 		if (this._lastReport && this._currentProgress) {
-			this._currentProgress.report({ message: this._lastReport });
+			this._currentProgress.report({ message: this._lastReport, increment });
 		}
 	}
 
@@ -753,38 +753,44 @@ class VisibleProgress {
 
 class ReconnectionTimer implements IDisposable {
 	private readonly _parent: VisibleProgress;
+	private readonly _startTime: number;
 	private readonly _completionTime: number;
 	private readonly _renderInterval: IDisposable;
+	private _reportedPercentage: number;
 
 	constructor(parent: VisibleProgress, completionTime: number) {
 		this._parent = parent;
+		this._startTime = Date.now();
 		this._completionTime = completionTime;
-		this._renderInterval = dom.disposableWindowInterval(mainWindow, () => this._render(), 1000);
-		this._render();
+		this._reportedPercentage = 0;
+		this._renderInterval = dom.disposableWindowInterval(mainWindow, () => this._render(Date.now()), 1000);
+		this._render(this._startTime); // the first increment has to be 0, because the notification applies it twice
 	}
 
 	public dispose(): void {
 		this._renderInterval.dispose();
 	}
 
-	private _render() {
-		const remainingTimeMs = this._completionTime - Date.now();
+	private _render(now: number) {
+		const remainingTimeMs = this._completionTime - now;
 		if (remainingTimeMs < 0) {
 			return;
 		}
+
+		// Report an increment, because without one the progress bar is infinite, and its animation redraws constantly
+		const elapsedTimeMs = now - this._startTime;
+		const percentage = elapsedTimeMs > 0 ? Math.floor(100 * elapsedTimeMs / (elapsedTimeMs + remainingTimeMs)) : 0;
+		const increment = Math.max(0, percentage - this._reportedPercentage);
+		this._reportedPercentage += increment;
+
 		const remainingTime = Math.ceil(remainingTimeMs / 1000);
 		if (remainingTime === 1) {
-			this._parent.report(nls.localize('reconnectionWaitOne', "Attempting to reconnect in {0} second...", remainingTime));
+			this._parent.report(nls.localize('reconnectionWaitOne', "Attempting to reconnect in {0} second...", remainingTime), increment);
 		} else {
-			this._parent.report(nls.localize('reconnectionWaitMany', "Attempting to reconnect in {0} seconds...", remainingTime));
+			this._parent.report(nls.localize('reconnectionWaitMany', "Attempting to reconnect in {0} seconds...", remainingTime), increment);
 		}
 	}
 }
-
-/**
- * The time when a prompt is shown to the user
- */
-const DISCONNECT_PROMPT_TIME = 40 * 1000; // 40 seconds
 
 export class RemoteAgentConnectionStatusListener extends Disposable implements IWorkbenchContribution {
 
@@ -805,36 +811,24 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 		super();
 		const connection = remoteAgentService.getConnection();
 		if (connection) {
-			let quickInputVisible = false;
-			this._register(quickInputService.onShow(() => quickInputVisible = true));
-			this._register(quickInputService.onHide(() => quickInputVisible = false));
-
 			let visibleProgress: VisibleProgress | null = null;
 			let reconnectWaitEvent: ReconnectionWaitEvent | null = null;
 			const disposableListener = this._register(new MutableDisposable());
 
-			function showProgress(location: ProgressLocation.Dialog | ProgressLocation.Notification | null, buttons: { label: string; callback: () => void }[], initialReport: string | null = null): VisibleProgress {
+			function showProgress(buttons: { label: string; callback: () => void }[], initialReport: string | null = null) {
 				if (visibleProgress) {
 					visibleProgress.dispose();
 					visibleProgress = null;
 				}
 
-				if (!location) {
-					location = quickInputVisible ? ProgressLocation.Notification : ProgressLocation.Dialog;
-				}
-
-				return new VisibleProgress(
-					progressService, location, initialReport, buttons.map(button => button.label),
+				visibleProgress = new VisibleProgress(
+					progressService, ProgressLocation.Notification, initialReport, buttons.map(button => button.label),
 					(choice, lastReport) => {
 						// Handle choice from dialog
 						if (typeof choice !== 'undefined' && buttons[choice]) {
 							buttons[choice].callback();
 						} else {
-							if (location === ProgressLocation.Dialog) {
-								visibleProgress = showProgress(ProgressLocation.Notification, buttons, lastReport);
-							} else {
-								hideProgress();
-							}
+							hideProgress();
 						}
 					}
 				);
@@ -847,44 +841,11 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 				}
 			}
 
-			let reconnectionToken: string = '';
-			let lastIncomingDataTime: number = 0;
-			let reconnectionAttempts: number = 0;
-
 			const reconnectButton = {
 				label: nls.localize('reconnectNow', "Reconnect Now"),
 				callback: () => {
 					reconnectWaitEvent?.skipWait();
 					PersistentConnection.skipReconnectionWaits(); // also the extension host
-				}
-			};
-
-			const reloadButton = {
-				label: nls.localize('reloadWindow', "Reload Window"),
-				callback: () => {
-
-					type ReconnectReloadClassification = {
-						owner: 'alexdima';
-						comment: 'The reload button in the builtin permanent reconnection failure dialog was pressed';
-						remoteName: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'The name of the resolver.' };
-						reconnectionToken: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'The identifier of the connection.' };
-						millisSinceLastIncomingData: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'Elapsed time (in ms) since data was last received.' };
-						attempt: { classification: 'SystemMetaData'; purpose: 'PerformanceAndHealth'; comment: 'The reconnection attempt counter.' };
-					};
-					type ReconnectReloadEvent = {
-						remoteName: string | undefined;
-						reconnectionToken: string;
-						millisSinceLastIncomingData: number;
-						attempt: number;
-					};
-					telemetryService.publicLog2<ReconnectReloadEvent, ReconnectReloadClassification>('remoteReconnectionReload', {
-						remoteName: getRemoteName(environmentService.remoteAuthority),
-						reconnectionToken: reconnectionToken,
-						millisSinceLastIncomingData: Date.now() - lastIncomingDataTime,
-						attempt: reconnectionAttempts
-					});
-
-					commandService.executeCommand(ReloadWindowAction.ID);
 				}
 			};
 
@@ -900,10 +861,6 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 
 				switch (e.type) {
 					case PersistentConnectionEventType.ConnectionLost:
-						reconnectionToken = e.reconnectionToken;
-						lastIncomingDataTime = Date.now() - e.millisSinceLastIncomingData;
-						reconnectionAttempts = 0;
-
 						type RemoteConnectionLostClassification = {
 							owner: 'alexdima';
 							comment: 'The remote connection state is now `ConnectionLost`';
@@ -919,27 +876,17 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 							reconnectionToken: e.reconnectionToken,
 						});
 
-						if (visibleProgress || e.millisSinceLastIncomingData > DISCONNECT_PROMPT_TIME) {
-							if (!visibleProgress) {
-								visibleProgress = showProgress(null, [reconnectButton, reloadButton]);
-							}
-							visibleProgress.report(nls.localize('connectionLost', "Connection Lost"));
-						}
+						showProgress([reconnectButton]);
+						visibleProgress!.report(nls.localize('connectionLost', "Connection Lost"));
 						break;
 
 					case PersistentConnectionEventType.ReconnectionWait:
-						if (visibleProgress) {
-							reconnectWaitEvent = e;
-							visibleProgress = showProgress(null, [reconnectButton, reloadButton]);
-							visibleProgress.startTimer(Date.now() + 1000 * e.durationSeconds);
-						}
+						reconnectWaitEvent = e;
+						showProgress([reconnectButton]);
+						visibleProgress!.startTimer(Date.now() + 1000 * e.durationSeconds);
 						break;
 
 					case PersistentConnectionEventType.ReconnectionRunning:
-						reconnectionToken = e.reconnectionToken;
-						lastIncomingDataTime = Date.now() - e.millisSinceLastIncomingData;
-						reconnectionAttempts = e.attempt;
-
 						type RemoteReconnectionRunningClassification = {
 							owner: 'alexdima';
 							comment: 'The remote connection state is now `ReconnectionRunning`';
@@ -961,26 +908,12 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 							attempt: e.attempt
 						});
 
-						if (visibleProgress || e.millisSinceLastIncomingData > DISCONNECT_PROMPT_TIME) {
-							visibleProgress = showProgress(null, [reloadButton]);
-							visibleProgress.report(nls.localize('reconnectionRunning', "Disconnected. Attempting to reconnect..."));
-
-							// Register to listen for quick input is opened
-							disposableListener.value = quickInputService.onShow(() => {
-								// Need to move from dialog if being shown and user needs to type in a prompt
-								if (visibleProgress && visibleProgress.location === ProgressLocation.Dialog) {
-									visibleProgress = showProgress(ProgressLocation.Notification, [reloadButton], visibleProgress.lastReport);
-								}
-							});
-						}
+						showProgress([]);
+						visibleProgress!.report(nls.localize('reconnectionRunning', "Disconnected. Attempting to reconnect..."));
 
 						break;
 
 					case PersistentConnectionEventType.ReconnectionPermanentFailure:
-						reconnectionToken = e.reconnectionToken;
-						lastIncomingDataTime = Date.now() - e.millisSinceLastIncomingData;
-						reconnectionAttempts = e.attempt;
-
 						type RemoteReconnectionPermanentFailureClassification = {
 							owner: 'alexdima';
 							comment: 'The remote connection state is now `ReconnectionPermanentFailure`';
@@ -1024,10 +957,6 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 						break;
 
 					case PersistentConnectionEventType.ConnectionGain:
-						reconnectionToken = e.reconnectionToken;
-						lastIncomingDataTime = Date.now() - e.millisSinceLastIncomingData;
-						reconnectionAttempts = e.attempt;
-
 						type RemoteConnectionGainClassification = {
 							owner: 'alexdima';
 							comment: 'The remote connection state is now `ConnectionGain`';
