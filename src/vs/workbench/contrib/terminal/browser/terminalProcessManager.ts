@@ -19,7 +19,7 @@ import { ITelemetryService } from '../../../../platform/telemetry/common/telemet
 import { ISerializedCommandDetectionCapability, TerminalCapability } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { NaiveCwdDetectionCapability } from '../../../../platform/terminal/common/capabilities/naiveCwdDetectionCapability.js';
 import { TerminalCapabilityStore } from '../../../../platform/terminal/common/capabilities/terminalCapabilityStore.js';
-import { FlowControlConstants, ITerminalLaunchResult, IProcessDataEvent, IProcessProperty, IProcessPropertyMap, IProcessReadyEvent, IReconnectionProperties, IShellLaunchConfig, ITerminalBackend, ITerminalChildProcess, ITerminalDimensions, ITerminalEnvironment, ITerminalLaunchError, ITerminalLogService, ITerminalProcessOptions, ProcessPropertyType, TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
+import { FlowControlConstants, ITerminalLaunchResult, IProcessDataEvent, IProcessProperty, IProcessPropertyMap, IProcessReadyEvent, IReconnectionProperties, IShellLaunchConfig, ITerminalBackend, ITerminalChildProcess, ITerminalDimensions, ITerminalEcho, ITerminalEnvironment, ITerminalLaunchError, ITerminalLogService, ITerminalProcessOptions, ProcessPropertyType, TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { TerminalRecorder } from '../../../../platform/terminal/common/terminalRecorder.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 import { EnvironmentVariableInfoChangesActive, EnvironmentVariableInfoStale } from './environmentVariableInfo.js';
@@ -27,7 +27,7 @@ import { ITerminalConfigurationService, ITerminalInstanceService, ITerminalServi
 import { IEnvironmentVariableInfo, IEnvironmentVariableService } from '../common/environmentVariable.js';
 import { MergedEnvironmentVariableCollection } from '../../../../platform/terminal/common/environmentVariableCollection.js';
 import { serializeEnvironmentVariableCollections } from '../../../../platform/terminal/common/environmentVariableShared.js';
-import { IBeforeProcessDataEvent, ITerminalProcessManager, ITerminalProfileResolverService, ProcessState } from '../common/terminal.js';
+import { IBeforeProcessDataEvent, ITerminalInputEvent, ITerminalProcessManager, ITerminalProfileResolverService, ProcessState } from '../common/terminal.js';
 import * as terminalEnvironment from '../common/terminalEnvironment.js';
 import { IConfigurationResolverService } from '../../../services/configurationResolver/common/configurationResolver.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
@@ -97,6 +97,8 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 	private readonly _environmentVariableCollectionListener = this._register(new MutableDisposable<IDisposable>());
 	private _ackDataBufferer: AckDataBufferer;
 	private _hasWrittenData: boolean = false;
+	private _lastKey: number = 0;
+	private _preLaunchKey: number = 0;
 	private _hasChildProcesses: boolean = false;
 	private _ptyResponsiveListener: IDisposable | undefined;
 	private _ptyListenersAttached: boolean = false;
@@ -121,6 +123,10 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 	readonly onBeforeProcessData = this._onBeforeProcessData.event;
 	private readonly _onProcessData = this._register(new Emitter<IProcessDataEvent>());
 	readonly onProcessData = this._onProcessData.event;
+	private readonly _onProcessEcho = this._register(new Emitter<ITerminalEcho>());
+	readonly onProcessEcho = this._onProcessEcho.event;
+	private readonly _onWillWriteInput = this._register(new Emitter<ITerminalInputEvent>());
+	readonly onWillWriteInput = this._onWillWriteInput.event;
 	private readonly _onProcessReplayComplete = this._register(new Emitter<void>());
 	readonly onProcessReplayComplete = this._onProcessReplayComplete.event;
 	private readonly _onDidChangeProperty = this._register(new Emitter<IProcessProperty>());
@@ -177,7 +183,7 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 		this._dataFilter = this._register(this._instantiationService.createInstance(SeamlessRelaunchDataFilter));
 		this._register(this._dataFilter.onProcessData(ev => {
 			const data = (isString(ev) ? ev : ev.data);
-			const beforeProcessDataEvent: IBeforeProcessDataEvent = { data };
+			const beforeProcessDataEvent: IBeforeProcessDataEvent = { data, echo: isString(ev) ? undefined : ev.echo };
 			this._onBeforeProcessData.fire(beforeProcessDataEvent);
 			if (beforeProcessDataEvent.data && beforeProcessDataEvent.data.length > 0) {
 				// This event is used by the caller so the object must be reused
@@ -185,6 +191,9 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 					ev.data = beforeProcessDataEvent.data;
 				}
 				this._onProcessData.fire(!isString(ev) ? ev : { data: beforeProcessDataEvent.data, trackCommit: false });
+			}
+			if (!isString(ev) && ev.echo) {
+				this._onProcessEcho.fire(ev.echo);
 			}
 		}));
 
@@ -446,7 +455,7 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 				if (this._preLaunchInputQueue.length > 0 && this._process) {
 					// Send any queued data that's waiting
 					this._logService.debug('sending prelaunch input queue', this._preLaunchInputQueue);
-					newProcess.input(this._preLaunchInputQueue.join(''));
+					newProcess.input(this._preLaunchInputQueue.join(''), this._preLaunchKey);
 					this._preLaunchInputQueue.length = 0;
 				}
 			}),
@@ -736,19 +745,22 @@ export class TerminalProcessManager extends Disposable implements ITerminalProce
 		this._dimensions.rows = rows;
 	}
 
-	async write(data: string): Promise<void> {
+	async write(data: string, isTyped: boolean = false): Promise<void> {
+		const key = ++this._lastKey;
+		this._onWillWriteInput.fire({ data, key, isTyped });
 		await this.ptyProcessReady;
 		this._dataFilter.disableSeamlessRelaunch();
 		this._hasWrittenData = true;
 		if (this.shellProcessId || this._processType === ProcessType.PsuedoTerminal) {
 			if (this._process) {
 				// Send data if the pty is ready
-				this._process.input(data);
+				this._process.input(data, key);
 			}
 		} else {
 			// If the pty is not ready, queue the data received to send later
 			this._logService.debug('queueing data in prelaunch input queue', data);
 			this._preLaunchInputQueue.push(data);
+			this._preLaunchKey = key;
 		}
 	}
 

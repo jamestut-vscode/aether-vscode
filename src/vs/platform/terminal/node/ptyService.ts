@@ -13,7 +13,7 @@ import { URI } from '../../../base/common/uri.js';
 import { getSystemShell } from '../../../base/node/shell.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import { RequestStore } from '../common/requestStore.js';
-import { IProcessDataEvent, IProcessReadyEvent, IPtyService, IRawTerminalInstanceLayoutInfo, IReconnectConstants, IShellLaunchConfig, ITerminalInstanceLayoutInfoById, ITerminalLaunchError, ITerminalsLayoutInfo, ITerminalTabLayoutInfoById, TerminalIcon, IProcessProperty, TitleEventSource, ProcessPropertyType, IProcessPropertyMap, IFixedTerminalDimensions, IPersistentTerminalProcessLaunchConfig, ICrossVersionSerializedTerminalState, ISerializedTerminalState, ITerminalProcessOptions, IPtyHostLatencyMeasurement, type IPtyServiceContribution, PosixShellType, ITerminalLaunchResult } from '../common/terminal.js';
+import { IProcessDataEvent, IProcessReadyEvent, IPtyService, IRawTerminalInstanceLayoutInfo, IReconnectConstants, IShellLaunchConfig, ITerminalEcho, ITerminalInstanceLayoutInfoById, ITerminalLaunchError, ITerminalsLayoutInfo, ITerminalTabLayoutInfoById, TerminalIcon, IProcessProperty, TitleEventSource, ProcessPropertyType, IProcessPropertyMap, IFixedTerminalDimensions, IPersistentTerminalProcessLaunchConfig, ICrossVersionSerializedTerminalState, ISerializedTerminalState, ITerminalProcessOptions, IPtyHostLatencyMeasurement, type IPtyServiceContribution, PosixShellType, ITerminalLaunchResult } from '../common/terminal.js';
 import { TerminalDataBufferer } from '../common/terminalDataBuffering.js';
 import { escapeNonWindowsPath } from '../common/terminalEnvironment.js';
 import type { ISerializeOptions, SerializeAddon as XtermSerializeAddon } from '@xterm/addon-serialize';
@@ -448,13 +448,13 @@ export class PtyService extends Disposable implements IPtyService {
 		return this._ptys.get(id)?.shutdown(immediate);
 	}
 	@traceRpc
-	async input(id: number, data: string): Promise<void> {
+	async input(id: number, data: string, key?: number): Promise<void> {
 		const pty = this._throwIfNoPty(id);
 		if (pty) {
 			for (const contrib of this._contributions) {
 				contrib.handleProcessInput(id, data);
 			}
-			pty.input(data);
+			pty.input(data, key);
 		}
 	}
 	@traceRpc
@@ -729,7 +729,7 @@ class PersistentTerminalProcess extends Disposable {
 	private readonly _onPersistentProcessReady = this._register(new Emitter<void>());
 	/** Fired when the persistent process has a ready process and has finished its replay. */
 	readonly onPersistentProcessReady = this._onPersistentProcessReady.event;
-	private readonly _onProcessData = this._register(new Emitter<string>());
+	private readonly _onProcessData = this._register(new Emitter<IProcessDataEvent | string>());
 	readonly onProcessData = this._onProcessData.event;
 	private readonly _onProcessOrphanQuestion = this._register(new Emitter<void>());
 	readonly onProcessOrphanQuestion = this._onProcessOrphanQuestion.event;
@@ -839,11 +839,19 @@ class PersistentTerminalProcess extends Disposable {
 		}));
 
 		// Data buffering to reduce the amount of messages going to the renderer
-		this._bufferer = new TerminalDataBufferer((_, data) => this._onProcessData.fire(data));
+		this._bufferer = new TerminalDataBufferer((_, data) => this._sendData(data, this._terminalProcess.echoMonitor?.getEcho()));
 		this._register(this._bufferer.startBuffering(this._persistentProcessId, this._terminalProcess.onProcessData));
 
 		// Data recording for reconnect
-		this._register(this.onProcessData(e => this._serializer.handleData(e)));
+		this._register(this.onProcessData(e => this._serializer.handleData(isString(e) ? e : e.data)));
+
+		// Local echo
+		this._register(this._terminalProcess.onShouldFlushData(() => this._bufferer.flushBuffer(this._persistentProcessId)));
+		this._register(this._terminalProcess.onDidSettleEcho(echo => this._sendData('', echo)));
+	}
+
+	private _sendData(data: string, echo: ITerminalEcho | undefined): void {
+		this._onProcessData.fire(echo ? { data, trackCommit: false, echo } : data);
 	}
 
 	async attach(): Promise<void> {
@@ -852,6 +860,7 @@ class PersistentTerminalProcess extends Disposable {
 		}
 		this._disconnectRunner1.cancel();
 		this._disconnectRunner2.cancel();
+		this._terminalProcess.echoMonitor?.reset();
 	}
 
 	async detach(forcePersist?: boolean): Promise<void> {
@@ -909,13 +918,13 @@ class PersistentTerminalProcess extends Disposable {
 	shutdown(immediate: boolean): void {
 		return this._terminalProcess.shutdown(immediate);
 	}
-	input(data: string): void {
+	input(data: string, key?: number): void {
 		this._interactionState.setValue(InteractionState.Session, 'input');
 		this._serializer.freeRawReviveBuffer();
 		if (this._inReplay) {
 			return;
 		}
-		return this._terminalProcess.input(data);
+		return this._terminalProcess.input(data, key);
 	}
 	sendSignal(signal: string): void {
 		if (this._inReplay) {
@@ -978,6 +987,11 @@ class PersistentTerminalProcess extends Disposable {
 		}
 		this._logService.info(`Persistent process "${this._persistentProcessId}": Replaying ${dataLength} chars and ${ev.events.length} size events`);
 		this._onProcessReplay.fire(ev);
+		// Tells the client that local echo is possible
+		const echo = this._terminalProcess.echoMonitor?.getEcho();
+		if (echo) {
+			this._sendData('', echo);
+		}
 		this._terminalProcess.clearUnacknowledgedChars();
 		this._onPersistentProcessReady.fire();
 	}

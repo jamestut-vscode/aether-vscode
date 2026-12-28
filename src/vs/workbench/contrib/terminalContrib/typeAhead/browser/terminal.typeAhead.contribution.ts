@@ -4,68 +4,69 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { Terminal as RawXtermTerminal } from '@xterm/xterm';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { IConfigurationService, isConfigured } from '../../../../../platform/configuration/common/configuration.js';
-import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { logSettingExperimentTrigger } from '../../../../../platform/telemetry/common/experimentTrigger.js';
-import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
-import { ITerminalContribution, ITerminalInstance, IXtermTerminal } from '../../../terminal/browser/terminal.js';
+import { DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ITerminalContribution, IXtermTerminal } from '../../../terminal/browser/terminal.js';
 import { registerTerminalContribution, type ITerminalContributionContext } from '../../../terminal/browser/terminalExtensions.js';
 import { TERMINAL_CONFIG_SECTION } from '../../../terminal/common/terminal.js';
 import { TerminalTypeAheadSettingId, type ITerminalTypeAheadConfiguration } from '../common/terminalTypeAheadConfiguration.js';
-import { TypeAheadAddon } from './terminalTypeAheadAddon.js';
+import { LocalEchoLayer } from './localEchoLayer.js';
+import { predictLine } from './localEchoLine.js';
+import { LocalEchoSession } from './localEchoSession.js';
 
 class TerminalTypeAheadContribution extends DisposableStore implements ITerminalContribution {
 	static readonly ID = 'terminal.typeAhead';
 
-	static get(instance: ITerminalInstance): TerminalTypeAheadContribution | null {
-		return instance.getContribution<TerminalTypeAheadContribution>(TerminalTypeAheadContribution.ID);
-	}
-
-	private _addon: TypeAheadAddon | undefined;
+	private readonly _localEcho = this.add(new MutableDisposable());
 
 	constructor(
 		private readonly _ctx: ITerminalContributionContext,
-		@IConfigurationService private readonly _configurationService: IConfigurationService,
-		@IInstantiationService private readonly _instantiationService: IInstantiationService,
-		@ITelemetryService private readonly _telemetryService: ITelemetryService
+		@IConfigurationService private readonly _configurationService: IConfigurationService
 	) {
 		super();
-		this.add(toDisposable(() => this._addon?.dispose()));
 	}
 
 	xtermReady(xterm: IXtermTerminal & { raw: RawXtermTerminal }): void {
-		this._loadTypeAheadAddon(xterm.raw);
+		this._update(xterm.raw);
 		this.add(this._configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration(TerminalTypeAheadSettingId.LocalEchoEnabled)) {
-				this._loadTypeAheadAddon(xterm.raw);
+			if (e.affectsConfiguration(TerminalTypeAheadSettingId.LocalEchoEnabled) || e.affectsConfiguration(TerminalTypeAheadSettingId.LocalEchoStyle)) {
+				this._update(xterm.raw);
 			}
-		}));
-
-		// Reset the addon when the terminal launches or relaunches
-		this.add(this._ctx.processManager.onProcessReady(() => {
-			this._addon?.reset();
 		}));
 	}
 
-	private _loadTypeAheadAddon(xterm: RawXtermTerminal): void {
-		const isRemote = !!this._ctx.processManager.remoteAuthority || !!this._ctx.instance.shellLaunchConfig.isRemotePty;
-		if (isRemote && !isConfigured(this._configurationService.inspect(TerminalTypeAheadSettingId.LocalEchoEnabled))) {
-			logSettingExperimentTrigger(this._telemetryService, TerminalTypeAheadSettingId.LocalEchoEnabled);
-		}
-		const enabled = this._configurationService.getValue<ITerminalTypeAheadConfiguration>(TERMINAL_CONFIG_SECTION).localEchoEnabled;
-		if (enabled === 'off' || enabled === 'auto' && !isRemote) {
-			this._addon?.dispose();
-			this._addon = undefined;
+	private _update(terminal: RawXtermTerminal): void {
+		this._localEcho.clear();
+		const { localEchoEnabled, localEchoStyle } = this._configurationService.getValue<ITerminalTypeAheadConfiguration>(TERMINAL_CONFIG_SECTION);
+		const processManager = this._ctx.processManager;
+		if (localEchoEnabled !== 'on' || !processManager.remoteAuthority) {
 			return;
 		}
-		if (this._addon) {
-			return;
-		}
-		if (enabled === 'on' || (enabled === 'auto' && isRemote)) {
-			this._addon = this._instantiationService.createInstance(TypeAheadAddon, this._ctx.processManager);
-			xterm.loadAddon(this._addon);
-		}
+		const store = new DisposableStore();
+		this._localEcho.value = store;
+		const session = store.add(new LocalEchoSession(terminal));
+		const layer = store.add(new LocalEchoLayer(terminal));
+		const draw = () => {
+			// In both cases the terminal shows an older state than its buffer has, and there is
+			// another call when that is over
+			if (!session.isComparing && !terminal.modes.synchronizedOutputMode) {
+				const text = session.getText();
+				layer.draw(text && predictLine(terminal, text), localEchoStyle);
+			}
+		};
+		store.add(session.onDidChange(draw));
+		// Fires before the browser shows the frame, also for scrolling, resizing and new colors
+		store.add(terminal.onRender(draw));
+		store.add(processManager.onWillWriteInput(e => session.handleInput(e)));
+		store.add(processManager.onBeforeProcessData(e => {
+			if (e.echo) {
+				session.handleBeforeData();
+			}
+		}));
+		store.add(processManager.onProcessEcho(e => session.handleEcho(e)));
+		store.add(processManager.onProcessReplayComplete(() => session.hold()));
+		store.add(processManager.onProcessReady(() => session.reset()));
+		store.add(processManager.onProcessExit(() => session.reset()));
 	}
 }
 

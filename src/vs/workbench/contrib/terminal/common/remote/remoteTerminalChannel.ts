@@ -224,8 +224,8 @@ export class RemoteTerminalChannelClient implements IPtyHostController {
 	start(id: number): Promise<ITerminalLaunchError | ITerminalLaunchResult | undefined> {
 		return this._channel.call(RemoteTerminalChannelRequest.Start, [id]);
 	}
-	input(id: number, data: string): Promise<void> {
-		return this._channel.call(RemoteTerminalChannelRequest.Input, [id, data]);
+	input(id: number, data: string, key?: number): Promise<void> {
+		return this._channel.call(RemoteTerminalChannelRequest.Input, [id, data, key]);
 	}
 	sendSignal(id: number, signal: string): Promise<void> {
 		return this._channel.call(RemoteTerminalChannelRequest.SendSignal, [id, signal]);

@@ -692,7 +692,7 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 	}
 
 	private async _handleOnData(data: string): Promise<void> {
-		await this._processManager.write(data);
+		await this._processManager.write(data, true);
 		this._onDidInputData.fire(data);
 	}
 

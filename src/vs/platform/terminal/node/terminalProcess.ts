@@ -16,9 +16,10 @@ import { URI } from '../../../base/common/uri.js';
 import { localize } from '../../../nls.js';
 import { ILogService, LogLevel } from '../../log/common/log.js';
 import { IProductService } from '../../product/common/productService.js';
-import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
+import { FlowControlConstants, IShellLaunchConfig, ITerminalChildProcess, ITerminalEcho, ITerminalLaunchError, IProcessProperty, IProcessPropertyMap, ProcessPropertyType, TerminalShellType, IProcessReadyEvent, ITerminalProcessOptions, PosixShellType, IProcessReadyWindowsPty, GeneralShellType, ITerminalLaunchResult } from '../common/terminal.js';
 import { ChildProcessMonitor } from './childProcessMonitor.js';
 import { getShellIntegrationInjection, IShellIntegrationConfigInjection, sanitizeEnvForLogging } from './terminalEnvironment.js';
+import { TerminalEchoMonitor } from './terminalEchoMonitor.js';
 import { WindowsShellHelper } from './windowsShellHelper.js';
 import { IPty, IPtyForkOptions, IWindowsPtyForkOptions, spawn } from 'node-pty';
 import { isNumber } from '../../../base/common/types.js';
@@ -110,6 +111,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 	private _processStartupComplete: Promise<void> | undefined;
 	private _windowsShellHelper: WindowsShellHelper | undefined;
 	private _childProcessMonitor: ChildProcessMonitor | undefined;
+	private _echoMonitor: TerminalEchoMonitor | undefined;
 	private _titleInterval: Timeout | undefined;
 	private _delayedResizer: DelayedResizer | undefined;
 	private readonly _initialCwd: string;
@@ -121,10 +123,16 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 
 	get currentTitle(): string { return this._windowsShellHelper?.shellTitle || this._currentTitle; }
 	get shellType(): TerminalShellType | undefined { return isWindows ? this._windowsShellHelper?.shellType : posixShellTypeMap.get(this._currentTitle) || generalShellTypeMap.get(this._currentTitle); }
+	/** Undefined when this server cannot support local echo. */
+	get echoMonitor(): TerminalEchoMonitor | undefined { return this._echoMonitor; }
 	get hasChildProcesses(): boolean { return this._childProcessMonitor?.hasChildProcesses || false; }
 
 	private readonly _onProcessData = this._register(new Emitter<string>());
 	readonly onProcessData = this._onProcessData.event;
+	private readonly _onShouldFlushData = this._register(new Emitter<void>());
+	readonly onShouldFlushData = this._onShouldFlushData.event;
+	private readonly _onDidSettleEcho = this._register(new Emitter<ITerminalEcho>());
+	readonly onDidSettleEcho = this._onDidSettleEcho.event;
 	private readonly _onProcessReady = this._register(new Emitter<IProcessReadyEvent>());
 	readonly onProcessReady = this._onProcessReady.event;
 	private readonly _onDidChangeProperty = this._register(new Emitter<IProcessProperty>());
@@ -327,6 +335,12 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		}
 		this._childProcessMonitor = this._register(new ChildProcessMonitor(ptyProcess.pid, this._logService));
 		this._register(this._childProcessMonitor.onDidChangeHasChildProcesses(value => this._onDidChangeProperty.fire({ type: ProcessPropertyType.HasChildProcesses, value })));
+		this._echoMonitor = TerminalEchoMonitor.create(ptyProcess);
+		if (this._echoMonitor) {
+			this._register(this._echoMonitor);
+			this._register(this._echoMonitor.onShouldFlush(() => this._onShouldFlushData.fire()));
+			this._register(this._echoMonitor.onDidSettle(echo => this._onDidSettleEcho.fire(echo)));
+		}
 		this._processStartupComplete = new Promise<void>(c => {
 			this._register(this.onProcessReady(() => c()));
 		});
@@ -342,6 +356,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 			// Refire the data event
 			this._logService.trace('node-pty.IPty#onData', data);
 			this._onProcessData.fire(data);
+			this._echoMonitor?.handleOutput();
 			if (this._closeTimeout) {
 				this._queueProcessExit();
 			}
@@ -492,13 +507,14 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 		}
 	}
 
-	input(data: string, isBinary: boolean = false): void {
+	input(data: string, key?: number, isBinary: boolean = false): void {
 		this._logService.trace('node-pty.IPty#write', data, isBinary);
 		if (isBinary) {
 			this._ptyProcess!.write(Buffer.from(data, 'binary'));
 		} else {
 			this._ptyProcess!.write(data);
 		}
+		this._echoMonitor?.handleInput(Buffer.byteLength(data, isBinary ? 'binary' : 'utf8'), key);
 		this._childProcessMonitor?.handleInput();
 	}
 
@@ -510,7 +526,7 @@ export class TerminalProcess extends Disposable implements ITerminalChildProcess
 	}
 
 	async processBinary(data: string): Promise<void> {
-		this.input(data, true);
+		this.input(data, undefined, true);
 	}
 
 	async refreshProperty<T extends ProcessPropertyType>(type: T): Promise<IProcessPropertyMap[T]> {

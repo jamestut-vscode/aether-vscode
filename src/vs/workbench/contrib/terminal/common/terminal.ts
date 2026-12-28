@@ -14,7 +14,7 @@ import * as nls from '../../../../nls.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ISerializedCommandDetectionCapability, ITerminalCapabilityStore } from '../../../../platform/terminal/common/capabilities/capabilities.js';
 import { IMergedEnvironmentVariableCollection } from '../../../../platform/terminal/common/environmentVariable.js';
-import { ICreateContributedTerminalProfileOptions, IExtensionTerminalProfile, IFixedTerminalDimensions, ITerminalLaunchResult, IProcessDataEvent, IProcessProperty, IProcessPropertyMap, IProcessReadyEvent, IProcessReadyWindowsPty, IShellLaunchConfig, ITerminalBackend, ITerminalContributions, ITerminalEnvironment, ITerminalLaunchError, ITerminalProfile, ITerminalProfileObject, ITerminalTabAction, ProcessPropertyType, TerminalIcon, TerminalLocationConfigValue, TitleEventSource } from '../../../../platform/terminal/common/terminal.js';
+import { ICreateContributedTerminalProfileOptions, IExtensionTerminalProfile, IFixedTerminalDimensions, ITerminalLaunchResult, IProcessDataEvent, IProcessProperty, IProcessPropertyMap, IProcessReadyEvent, IProcessReadyWindowsPty, IShellLaunchConfig, ITerminalBackend, ITerminalContributions, ITerminalEcho, ITerminalEnvironment, ITerminalLaunchError, ITerminalProfile, ITerminalProfileObject, ITerminalTabAction, ProcessPropertyType, TerminalIcon, TerminalLocationConfigValue, TitleEventSource } from '../../../../platform/terminal/common/terminal.js';
 import { AccessibilityCommandId } from '../../accessibility/common/accessibilityCommands.js';
 import { IEnvironmentVariableInfo } from './environmentVariable.js';
 import { IExtensionPointDescriptor } from '../../../services/extensions/common/extensionsRegistry.js';
@@ -256,6 +256,22 @@ export interface IBeforeProcessDataEvent {
 	 * to the terminal.
 	 */
 	data: string;
+	/**
+	 * When set, {@link ITerminalProcessManager.onProcessEcho} follows.
+	 */
+	readonly echo?: ITerminalEcho;
+}
+
+export interface ITerminalInputEvent {
+	readonly data: string;
+	/**
+	 * The number of this input, see {@link ITerminalEcho.key}.
+	 */
+	readonly key: number;
+	/**
+	 * Whether it was typed in the terminal, not sent by a command or an extension.
+	 */
+	readonly isTyped: boolean;
 }
 
 export interface IDefaultShellAndArgsRequest {
@@ -295,6 +311,15 @@ export interface ITerminalProcessManager extends IDisposable, ITerminalProcessIn
 	readonly onProcessReady: Event<IProcessReadyEvent>;
 	readonly onBeforeProcessData: Event<IBeforeProcessDataEvent>;
 	readonly onProcessData: Event<IProcessDataEvent>;
+	/**
+	 * Fires after the data of the same message was written to the terminal. The message can have no
+	 * data, then there was only {@link onBeforeProcessData}.
+	 */
+	readonly onProcessEcho: Event<ITerminalEcho>;
+	/**
+	 * Fires synchronously in {@link write}.
+	 */
+	readonly onWillWriteInput: Event<ITerminalInputEvent>;
 	readonly onProcessReplayComplete: Event<void>;
 	readonly onEnvironmentVariableInfoChanged: Event<IEnvironmentVariableInfo | undefined>;
 	readonly onDidChangeProperty: Event<IProcessProperty>;
@@ -305,7 +330,10 @@ export interface ITerminalProcessManager extends IDisposable, ITerminalProcessIn
 	detachFromProcess(forcePersist?: boolean): Promise<void>;
 	createProcess(shellLaunchConfig: IShellLaunchConfig, cols: number, rows: number): Promise<ITerminalLaunchError | ITerminalLaunchResult | undefined>;
 	relaunch(shellLaunchConfig: IShellLaunchConfig, cols: number, rows: number, reset: boolean): Promise<ITerminalLaunchError | ITerminalLaunchResult | undefined>;
-	write(data: string): Promise<void>;
+	/**
+	 * @param isTyped Whether the user typed this in the terminal.
+	 */
+	write(data: string, isTyped?: boolean): Promise<void>;
 	sendSignal(signal: string): Promise<void>;
 	setDimensions(cols: number, rows: number, sync?: undefined, pixelWidth?: number, pixelHeight?: number): Promise<void>;
 	setDimensions(cols: number, rows: number, sync: false, pixelWidth?: number, pixelHeight?: number): Promise<void>;
