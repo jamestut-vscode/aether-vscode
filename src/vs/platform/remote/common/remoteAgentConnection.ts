@@ -13,15 +13,15 @@ import { RemoteAuthorities } from '../../../base/common/network.js';
 import * as performance from '../../../base/common/performance.js';
 import { StopWatch } from '../../../base/common/stopwatch.js';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { IIPCLogger } from '../../../base/parts/ipc/common/ipc.js';
-import { Client, ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
+import { IIPCLogger, IMessagePassingProtocol, IPCClient } from '../../../base/parts/ipc/common/ipc.js';
+import { ISocket, PersistentProtocol, ProtocolConstants, SocketCloseEvent, SocketCloseEventType } from '../../../base/parts/ipc/common/ipc.net.js';
 import { ILogService } from '../../log/common/log.js';
 import { RemoteAgentConnectionContext } from './remoteAgentEnvironment.js';
 import { RemoteAuthorityResolverError, RemoteConnection } from './remoteAuthorityResolver.js';
 import { IRemoteSocketFactoryService } from './remoteSocketFactoryService.js';
 import { ISignService } from '../../sign/common/sign.js';
 
-const RECONNECT_TIMEOUT = 30 * 1000 /* 30s */;
+const RECONNECT_TIMEOUT = 15 * 1000; // in milliseconds
 
 export const enum ConnectionType {
 	Management = 1,
@@ -87,16 +87,6 @@ interface ISimpleConnectionOptions<T extends RemoteConnection = RemoteConnection
 function createTimeoutCancellation(millis: number): CancellationToken {
 	const source = new CancellationTokenSource();
 	setTimeout(() => source.cancel(), millis);
-	return source.token;
-}
-
-function combineTimeoutCancellation(a: CancellationToken, b: CancellationToken): CancellationToken {
-	if (a.isCancellationRequested || b.isCancellationRequested) {
-		return CancellationToken.Cancelled;
-	}
-	const source = new CancellationTokenSource();
-	a.onCancellationRequested(() => source.cancel());
-	b.onCancellationRequested(() => source.cancel());
 	return source.token;
 }
 
@@ -168,18 +158,35 @@ class PromiseWithTimeout<T> {
 	}
 }
 
-function readOneControlMessage<T>(protocol: PersistentProtocol, timeoutCancellationToken: CancellationToken): Promise<T> {
+/**
+ * Waits for the reply to the ConnectionTypeRequest. The SignRequest that arrives before it is ignored.
+ *
+ * @param onReply Called before anything that was received after the reply is processed.
+ */
+function readHandshakeReply<T>(protocol: PersistentProtocol, timeoutCancellationToken: CancellationToken, onReply: () => void): Promise<T> {
 	const result = new PromiseWithTimeout<T>(timeoutCancellationToken);
 	result.registerDisposable(protocol.onControlMessage(raw => {
-		const msg: T = JSON.parse(raw.toString());
+		const msg = JSON.parse(raw.toString());
+		if (msg?.type === 'sign') {
+			return;
+		}
 		const error = getErrorFromMessage(msg);
 		if (error) {
 			result.reject(error);
 		} else {
+			onReply();
 			result.resolve(msg);
 		}
 	}));
+	result.registerDisposable(protocol.onSocketClose(e => result.reject(createSocketCloseError(e))));
+	// The handshake has its own time limit. Without a listener, a timeout would be kept and end the new connection later.
+	result.registerDisposable(protocol.onSocketTimeout(() => { }));
 	return result.promise;
+}
+
+function createSocketCloseError(e: SocketCloseEvent): Error {
+	const error = e?.type === SocketCloseEventType.NodeSocketCloseEvent ? e.error : undefined;
+	return error ?? new Error('The connection was closed during the handshake');
 }
 
 function createSocket<T extends RemoteConnection>(logService: ILogService, remoteSocketFactoryService: IRemoteSocketFactoryService, connectTo: T, path: string, query: string, debugConnectionType: string, debugLabel: string, timeoutCancellationToken: CancellationToken): Promise<ISocket> {
@@ -208,29 +215,22 @@ function createSocket<T extends RemoteConnection>(logService: ILogService, remot
 	return result.promise;
 }
 
-function raceWithTimeoutCancellation<T>(promise: Promise<T>, timeoutCancellationToken: CancellationToken): Promise<T> {
-	const result = new PromiseWithTimeout<T>(timeoutCancellationToken);
-	promise.then(
-		(res) => {
-			if (!result.didTimeout) {
-				result.resolve(res);
-			}
-		},
-		(err) => {
-			if (!result.didTimeout) {
-				result.reject(err);
-			}
-		}
-	);
-	return result.promise;
-}
-
-async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(options: ISimpleConnectionOptions<T>, connectionType: ConnectionType, args: any | undefined, timeoutCancellationToken: CancellationToken): Promise<{ protocol: PersistentProtocol; ownsProtocol: boolean }> {
+/**
+ * Sends the whole handshake at once, and then waits for the reply. The server also sends a SignRequest, but signing
+ * needs the `vsda` module, which neither side has.
+ *
+ * @param messages Sent right behind the handshake.
+ */
+async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined, messages?: EarlyMessages): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
+	const startTime = Date.now();
 	const logPrefix = connectLogPrefix(options, connectionType);
 
-	options.logService.trace(`${logPrefix} 1/6. invoking socketFactory.connect().`);
+	options.logService.trace(`${logPrefix} 1/5. invoking socketFactory.connect().`);
+
+	let timeoutCancellationToken: CancellationToken;
 
 	let socket: ISocket;
+	timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
 	try {
 		socket = await createSocket(options.logService, options.remoteSocketFactoryService, options.connectTo, RemoteAuthorities.getServerRootPath(), `reconnectionToken=${options.reconnectionToken}&reconnection=${options.reconnectionProtocol ? 'true' : 'false'}`, connectionTypeToString(connectionType), `renderer-${connectionTypeToString(connectionType)}-${options.reconnectionToken}`, timeoutCancellationToken);
 	} catch (error) {
@@ -239,7 +239,7 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 		throw error;
 	}
 
-	options.logService.trace(`${logPrefix} 2/6. socketFactory.connect() was successful.`);
+	options.logService.trace(`${logPrefix} 2/5. socketFactory.connect() was successful.`);
 
 	let protocol: PersistentProtocol;
 	let ownsProtocol: boolean;
@@ -248,39 +248,22 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 		protocol = options.reconnectionProtocol;
 		ownsProtocol = false;
 	} else {
-		protocol = new PersistentProtocol({ socket });
+		// The server pipes the data of a tunnel as soon as it has replied, so a keep-alive message could end up in it
+		protocol = new PersistentProtocol({ socket, sendKeepAlive: connectionType !== ConnectionType.Tunnel });
 		ownsProtocol = true;
 	}
 
-	options.logService.trace(`${logPrefix} 3/6. sending AuthRequest control message.`);
-	const message = await raceWithTimeoutCancellation(options.signService.createNewMessage(generateUuid()), timeoutCancellationToken);
-
+	options.logService.trace(`${logPrefix} 3/5. sending AuthRequest control message.`);
 	const authRequest: AuthRequest = {
 		type: 'auth',
 		auth: options.connectionToken || '00000000000000000000',
-		data: message.data
+		data: generateUuid()
 	};
 	protocol.sendControl(VSBuffer.fromString(JSON.stringify(authRequest)));
 
+	timeoutCancellationToken = createTimeoutCancellation(RECONNECT_TIMEOUT);
 	try {
-		const msg = await readOneControlMessage<HandshakeMessage>(protocol, combineTimeoutCancellation(timeoutCancellationToken, createTimeoutCancellation(10000)));
-
-		if (msg.type !== 'sign' || typeof msg.data !== 'string') {
-			const error: any = new Error('Unexpected handshake message');
-			error.code = 'VSCODE_CONNECTION_ERROR';
-			throw error;
-		}
-
-		options.logService.trace(`${logPrefix} 4/6. received SignRequest control message.`);
-
-		const isValid = await raceWithTimeoutCancellation(options.signService.validate(message, msg.signedData), timeoutCancellationToken);
-		if (!isValid) {
-			const error: any = new Error('Refused to connect to unsupported server');
-			error.code = 'VSCODE_CONNECTION_ERROR';
-			throw error;
-		}
-
-		const signed = await raceWithTimeoutCancellation(options.signService.sign(msg.data), timeoutCancellationToken);
+		const signed = authRequest.data;
 		const connTypeRequest: ConnectionTypeRequest = {
 			type: 'connectionType',
 			ipcVersion: options.ipcVersion,
@@ -291,12 +274,19 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 			connTypeRequest.args = args;
 		}
 
-		options.logService.trace(`${logPrefix} 5/6. sending ConnectionTypeRequest control message.`);
+		options.logService.trace(`${logPrefix} 4/5. sending ConnectionTypeRequest control message.`);
 		protocol.sendControl(VSBuffer.fromString(JSON.stringify(connTypeRequest)));
+		messages?.attach(protocol);
 
-		return { protocol, ownsProtocol };
+		const firstMessage = await readHandshakeReply<T>(protocol, timeoutCancellationToken, () => {
+			options.reconnectionProtocol?.endAcceptReconnection();
+			messages?.setDelivered();
+		});
+		options.logService.trace(`${logPrefix} 5/5. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
+		return { protocol, firstMessage };
 
 	} catch (error) {
+		messages?.detach();
 		if (error && error.code === 'ETIMEDOUT') {
 			options.logService.error(`${logPrefix} the handshake timed out. Error:`);
 			options.logService.error(error);
@@ -312,36 +302,48 @@ async function connectToRemoteExtensionHostAgent<T extends RemoteConnection>(opt
 	}
 }
 
+/**
+ * Lets an IPC client be used before its connection exists. Keeps what is sent until a handshake has succeeded, because
+ * the server drops it when it refuses the handshake, and sends it again with the next attempt.
+ */
+class EarlyMessages implements IMessagePassingProtocol {
+
+	private readonly _onMessage = new Emitter<VSBuffer>();
+	readonly onMessage = this._onMessage.event;
+
+	private _listener: IDisposable | undefined;
+	private _protocol: PersistentProtocol | undefined;
+	private _undelivered: VSBuffer[] | undefined = [];
+
+	send(buffer: VSBuffer): void {
+		this._undelivered?.push(buffer);
+		this._protocol?.send(buffer);
+	}
+
+	attach(protocol: PersistentProtocol): void {
+		this._protocol = protocol;
+		this._listener = protocol.onMessage(message => this._onMessage.fire(message));
+		this._undelivered?.forEach(buffer => protocol.send(buffer));
+	}
+
+	detach(): void {
+		this._protocol = undefined;
+		this._listener?.dispose();
+		this._listener = undefined;
+	}
+
+	/** From now on, the protocol takes care that nothing gets lost. */
+	setDelivered(): void {
+		this._undelivered = undefined;
+	}
+}
+
 interface IManagementConnectionResult {
 	protocol: PersistentProtocol;
 }
 
-async function connectToRemoteExtensionHostAgentAndReadOneMessage<T>(options: ISimpleConnectionOptions, connectionType: ConnectionType, args: any | undefined, timeoutCancellationToken: CancellationToken): Promise<{ protocol: PersistentProtocol; firstMessage: T }> {
-	const startTime = Date.now();
-	const logPrefix = connectLogPrefix(options, connectionType);
-	const { protocol, ownsProtocol } = await connectToRemoteExtensionHostAgent(options, connectionType, args, timeoutCancellationToken);
-	const result = new PromiseWithTimeout<{ protocol: PersistentProtocol; firstMessage: T }>(timeoutCancellationToken);
-	result.registerDisposable(protocol.onControlMessage(raw => {
-		const msg: T = JSON.parse(raw.toString());
-		const error = getErrorFromMessage(msg);
-		if (error) {
-			options.logService.error(`${logPrefix} received error control message when negotiating connection. Error:`);
-			options.logService.error(error);
-			if (ownsProtocol) {
-				safeDisposeProtocolAndSocket(protocol);
-			}
-			result.reject(error);
-		} else {
-			options.reconnectionProtocol?.endAcceptReconnection();
-			options.logService.trace(`${logPrefix} 6/6. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
-			result.resolve({ protocol, firstMessage: msg });
-		}
-	}));
-	return result.promise;
-}
-
-async function doConnectRemoteAgentManagement(options: ISimpleConnectionOptions, timeoutCancellationToken: CancellationToken): Promise<IManagementConnectionResult> {
-	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Management, undefined, timeoutCancellationToken);
+async function doConnectRemoteAgentManagement(options: ISimpleConnectionOptions, messages?: EarlyMessages): Promise<IManagementConnectionResult> {
+	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Management, undefined, messages);
 	return { protocol };
 }
 
@@ -358,8 +360,8 @@ interface IExtensionHostConnectionResult {
 	debugPort?: number;
 }
 
-async function doConnectRemoteAgentExtensionHost(options: ISimpleConnectionOptions, startArguments: IRemoteExtensionHostStartParams, timeoutCancellationToken: CancellationToken): Promise<IExtensionHostConnectionResult> {
-	const { protocol, firstMessage } = await connectToRemoteExtensionHostAgentAndReadOneMessage<{ debugPort?: number }>(options, ConnectionType.ExtensionHost, startArguments, timeoutCancellationToken);
+async function doConnectRemoteAgentExtensionHost(options: ISimpleConnectionOptions, startArguments: IRemoteExtensionHostStartParams): Promise<IExtensionHostConnectionResult> {
+	const { protocol, firstMessage } = await connectToRemoteExtensionHostAgentAndReadOneMessage<{ debugPort?: number }>(options, ConnectionType.ExtensionHost, startArguments);
 	const debugPort = firstMessage && firstMessage.debugPort;
 	return { protocol, debugPort };
 }
@@ -369,11 +371,11 @@ export interface ITunnelConnectionStartParams {
 	port: number;
 }
 
-async function doConnectRemoteAgentTunnel(options: ISimpleConnectionOptions, startParams: ITunnelConnectionStartParams, timeoutCancellationToken: CancellationToken): Promise<PersistentProtocol> {
+async function doConnectRemoteAgentTunnel(options: ISimpleConnectionOptions, startParams: ITunnelConnectionStartParams): Promise<PersistentProtocol> {
 	const startTime = Date.now();
 	const logPrefix = connectLogPrefix(options, ConnectionType.Tunnel);
-	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Tunnel, startParams, timeoutCancellationToken);
-	options.logService.trace(`${logPrefix} 6/6. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
+	const { protocol } = await connectToRemoteExtensionHostAgentAndReadOneMessage(options, ConnectionType.Tunnel, startParams);
+	options.logService.trace(`${logPrefix} 5/5. handshake finished, connection is up and running after ${logElapsed(startTime)}!`);
 	return protocol;
 }
 
@@ -411,21 +413,29 @@ export interface IAddressProvider<T extends RemoteConnection = RemoteConnection>
 	getAddress(): Promise<IAddress<T>>;
 }
 
-export async function connectRemoteAgentManagement(options: IConnectionOptions, remoteAuthority: string, clientId: string): Promise<ManagementPersistentConnection> {
-	return createInitialConnection(
+/**
+ * The client can be used right away. Its requests are sent together with the handshake. They stay unanswered if the
+ * connection fails.
+ */
+export function connectRemoteAgentManagement(options: IConnectionOptions, remoteAuthority: string, clientId: string): { client: IPCClient<RemoteAgentConnectionContext>; connection: Promise<ManagementPersistentConnection> } {
+	const messages = new EarlyMessages();
+	const client = new IPCClient<RemoteAgentConnectionContext>(messages, { remoteAuthority, clientId }, options.ipcLogger, /*waitForServer*/false);
+	const connection = createInitialConnection(
 		options,
 		async (simpleOptions) => {
-			const { protocol } = await doConnectRemoteAgentManagement(simpleOptions, CancellationToken.None);
-			return new ManagementPersistentConnection(options, remoteAuthority, clientId, simpleOptions.reconnectionToken, protocol);
+			const { protocol } = await doConnectRemoteAgentManagement(simpleOptions, messages);
+			return new ManagementPersistentConnection(options, simpleOptions.reconnectionToken, protocol, client);
 		}
 	);
+	connection.catch(() => messages.setDelivered()); // there is no next attempt
+	return { client, connection };
 }
 
 export async function connectRemoteAgentExtensionHost(options: IConnectionOptions, startArguments: IRemoteExtensionHostStartParams): Promise<ExtensionHostPersistentConnection> {
 	return createInitialConnection(
 		options,
 		async (simpleOptions) => {
-			const { protocol, debugPort } = await doConnectRemoteAgentExtensionHost(simpleOptions, startArguments, CancellationToken.None);
+			const { protocol, debugPort } = await doConnectRemoteAgentExtensionHost(simpleOptions, startArguments);
 			return new ExtensionHostPersistentConnection(options, startArguments, simpleOptions.reconnectionToken, protocol, debugPort);
 		}
 	);
@@ -459,7 +469,7 @@ async function createInitialConnection<T extends PersistentConnection, O extends
 
 export async function connectRemoteAgentTunnel(options: IConnectionOptions, tunnelRemoteHost: string, tunnelRemotePort: number): Promise<PersistentProtocol> {
 	const simpleOptions = await resolveConnectionOptions(options, generateUuid(), null);
-	const protocol = await doConnectRemoteAgentTunnel(simpleOptions, { host: tunnelRemoteHost, port: tunnelRemotePort }, CancellationToken.None);
+	const protocol = await doConnectRemoteAgentTunnel(simpleOptions, { host: tunnelRemoteHost, port: tunnelRemotePort });
 	return protocol;
 }
 
@@ -547,6 +557,13 @@ export abstract class PersistentConnection extends Disposable {
 		this._instances.forEach(instance => instance._pauseSocketWriting());
 	}
 
+	/**
+	 * Lets all connections of this window that wait for their next reconnection attempt start it now.
+	 */
+	public static skipReconnectionWaits(): void {
+		this._instances.forEach(instance => instance._currentWait?.skipWait());
+	}
+
 	private static _permanentFailure: boolean = false;
 	private static _permanentFailureMillisSinceLastIncomingData: number = 0;
 	private static _permanentFailureAttempt: number = 0;
@@ -556,6 +573,8 @@ export abstract class PersistentConnection extends Disposable {
 	private readonly _onDidStateChange = this._register(new Emitter<PersistentConnectionEvent>());
 	public readonly onDidStateChange = this._onDidStateChange.event;
 	private _connectionState = PersistentConnectionEventType.ConnectionGain;
+	private _currentWait: ReconnectionWaitEvent | undefined;
+	private _skipNextWait: boolean = false;
 
 	/** Whether the transport is currently connected, including for late subscribers. */
 	public get isConnected(): boolean {
@@ -611,6 +630,19 @@ export abstract class PersistentConnection extends Disposable {
 			this._beginReconnecting();
 		}));
 
+		// Added after the initial ConnectionGain, so that only a regained connection wakes the others
+		this._register(this.onDidStateChange(e => {
+			const skipWait = this._skipNextWait;
+			this._skipNextWait = false;
+			this._currentWait = e.type === PersistentConnectionEventType.ReconnectionWait ? e : undefined;
+			if (skipWait) {
+				this._currentWait?.skipWait();
+			}
+			if (e.type === PersistentConnectionEventType.ConnectionGain) {
+				PersistentConnection._instances.forEach(instance => instance._onOtherConnectionGain());
+			}
+		}));
+
 		PersistentConnection._instances.push(this);
 		this._register(toDisposable(() => {
 			const myIndex = PersistentConnection._instances.indexOf(this);
@@ -657,7 +689,7 @@ export abstract class PersistentConnection extends Disposable {
 		const logPrefix = commonLogPrefix(this._connectionType, this.reconnectionToken, true);
 		this._options.logService.info(`${logPrefix} starting reconnecting loop. You can get more information with the trace log level.`);
 		this._fireStateChange(new ConnectionLostEvent(this.reconnectionToken, this.protocol.getMillisSinceLastIncomingData()));
-		const TIMES = [0, 5, 5, 10, 10, 10, 10, 10, 30];
+		const TIMES = [0, 5, 30, 60];
 		const graceTime = this._reconnectionGraceTime;
 		this._options.logService.info(`${logPrefix} starting reconnection with grace time: ${graceTime}ms (${Math.floor(graceTime / 1000)}s)`);
 		if (graceTime <= 0) {
@@ -693,7 +725,7 @@ export abstract class PersistentConnection extends Disposable {
 				this._options.logService.info(`${logPrefix} resolving connection...`);
 				const simpleOptions = await resolveConnectionOptions(this._options, this.reconnectionToken, this.protocol);
 				this._options.logService.info(`${logPrefix} connecting to ${simpleOptions.connectTo}...`);
-				await this._reconnect(simpleOptions, createTimeoutCancellation(RECONNECT_TIMEOUT));
+				await this._reconnect(simpleOptions);
 				this._options.logService.info(`${logPrefix} reconnected!`);
 				this._fireStateChange(new ConnectionGainEvent(this.reconnectionToken, this.protocol.getMillisSinceLastIncomingData(), attempt + 1));
 
@@ -718,12 +750,6 @@ export abstract class PersistentConnection extends Disposable {
 					// try again!
 					continue;
 				}
-				if ((err.code === 'ETIMEDOUT' || err.code === 'ENETUNREACH' || err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET') && err.syscall === 'connect') {
-					this._options.logService.info(`${logPrefix} A network error occurred while trying to reconnect, will try again...`);
-					this._options.logService.trace(err);
-					// try again!
-					continue;
-				}
 				if (isCancellationError(err)) {
 					this._options.logService.info(`${logPrefix} A promise cancelation error occurred while trying to reconnect, will try again...`);
 					this._options.logService.trace(err);
@@ -736,10 +762,9 @@ export abstract class PersistentConnection extends Disposable {
 					this._onReconnectionPermanentFailure(this.protocol.getMillisSinceLastIncomingData(), attempt + 1, RemoteAuthorityResolverError.isHandled(err));
 					break;
 				}
-				this._options.logService.error(`${logPrefix} An unknown error occurred while trying to reconnect, since this is an unknown case, it will be treated as a permanent error! Will give up now! Error:`);
-				this._options.logService.error(err);
-				this._onReconnectionPermanentFailure(this.protocol.getMillisSinceLastIncomingData(), attempt + 1, false);
-				break;
+				// try again!
+				this._options.logService.info(`${logPrefix} A network error occurred while trying to reconnect, will try again...`);
+				this._options.logService.info(err);
 			}
 		} while (!this._isPermanentFailure && !this._isDisposed);
 		graceTimeScheduler.dispose();
@@ -758,27 +783,38 @@ export abstract class PersistentConnection extends Disposable {
 		safeDisposeProtocolAndSocket(this.protocol);
 	}
 
+	/**
+	 * The server can be reached again, so do not wait for the next attempt. If an attempt is running, this applies to the wait after it.
+	 */
+	private _onOtherConnectionGain(): void {
+		this._currentWait?.skipWait();
+		this._skipNextWait = this._connectionState === PersistentConnectionEventType.ReconnectionRunning;
+	}
+
 	private _pauseSocketWriting(): void {
 		this.protocol.pauseSocketWriting();
 	}
 
-	protected abstract _reconnect(options: ISimpleConnectionOptions, timeoutCancellationToken: CancellationToken): Promise<void>;
+	protected abstract _reconnect(options: ISimpleConnectionOptions): Promise<void>;
 }
 
 export class ManagementPersistentConnection extends PersistentConnection {
 
-	public readonly client: Client<RemoteAgentConnectionContext>;
-
-	constructor(options: IConnectionOptions, remoteAuthority: string, clientId: string, reconnectionToken: string, protocol: PersistentProtocol) {
+	constructor(options: IConnectionOptions, reconnectionToken: string, protocol: PersistentProtocol, public readonly client: IPCClient<RemoteAgentConnectionContext>) {
 		super(ConnectionType.Management, options, reconnectionToken, protocol, /*reconnectionFailureIsFatal*/true);
-		this.client = this._register(new Client<RemoteAgentConnectionContext>(protocol, {
-			remoteAuthority: remoteAuthority,
-			clientId: clientId
-		}, options.ipcLogger));
+		this._register(toDisposable(() => {
+			client.dispose();
+			const socket = protocol.getSocket();
+			// should be sent gracefully with a .flush(), but try to send it out as a
+			// last resort here if nothing else:
+			protocol.sendDisconnect();
+			protocol.dispose();
+			socket.end();
+		}));
 	}
 
-	protected async _reconnect(options: ISimpleConnectionOptions, timeoutCancellationToken: CancellationToken): Promise<void> {
-		await doConnectRemoteAgentManagement(options, timeoutCancellationToken);
+	protected async _reconnect(options: ISimpleConnectionOptions): Promise<void> {
+		await doConnectRemoteAgentManagement(options);
 	}
 }
 
@@ -793,8 +829,8 @@ export class ExtensionHostPersistentConnection extends PersistentConnection {
 		this.debugPort = debugPort;
 	}
 
-	protected async _reconnect(options: ISimpleConnectionOptions, timeoutCancellationToken: CancellationToken): Promise<void> {
-		await doConnectRemoteAgentExtensionHost(options, this._startArguments, timeoutCancellationToken);
+	protected async _reconnect(options: ISimpleConnectionOptions): Promise<void> {
+		await doConnectRemoteAgentExtensionHost(options, this._startArguments);
 	}
 }
 

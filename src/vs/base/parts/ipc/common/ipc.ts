@@ -562,9 +562,15 @@ export class ChannelClient implements IChannelClient, IDisposable {
 	private readonly _onDidInitialize = new Emitter<void>();
 	readonly onDidInitialize = this._onDidInitialize.event;
 
-	constructor(private protocol: IMessagePassingProtocol, logger: IIPCLogger | null = null) {
+	/**
+	 * @param waitForServer Whether to hold back requests until the server has announced itself.
+	 */
+	constructor(private protocol: IMessagePassingProtocol, logger: IIPCLogger | null = null, waitForServer: boolean = true) {
 		this.protocolListener = this.protocol.onMessage(msg => this.onBuffer(msg));
 		this.logger = logger;
+		if (!waitForServer) {
+			this.state = State.Idle;
+		}
 	}
 
 	getChannel<T extends IChannel>(channelName: string): T {
@@ -1032,7 +1038,11 @@ export class IPCClient<TContext = string> implements IChannelClient, IChannelSer
 	private channelClient: ChannelClient;
 	private channelServer: ChannelServer<TContext>;
 
-	constructor(protocol: IMessagePassingProtocol, ctx: TContext, ipcLogger: IIPCLogger | null = null) {
+	/**
+	 * @param waitForServer Whether to hold back requests until the server has announced itself. An `IPCServer` does not
+	 * need that, because it creates its channel server while it handles the context, which is the first message.
+	 */
+	constructor(protocol: IMessagePassingProtocol, ctx: TContext, ipcLogger: IIPCLogger | null = null, waitForServer: boolean = true) {
 		const writer = new BufferWriter();
 		try {
 			serialize(writer, ctx);
@@ -1041,7 +1051,7 @@ export class IPCClient<TContext = string> implements IChannelClient, IChannelSer
 			writer.dispose();
 		}
 
-		this.channelClient = new ChannelClient(protocol, ipcLogger);
+		this.channelClient = new ChannelClient(protocol, ipcLogger, waitForServer);
 		this.channelServer = new ChannelServer(protocol, ctx, ipcLogger);
 	}
 

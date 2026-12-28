@@ -31,7 +31,7 @@ import { IProgress, IProgressStep, IProgressService, ProgressLocation } from '..
 import { IWorkbenchContribution } from '../../../common/contributions.js';
 import { IRemoteAgentService } from '../../../services/remote/common/remoteAgentService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { ReconnectionWaitEvent, PersistentConnectionEventType } from '../../../../platform/remote/common/remoteAgentConnection.js';
+import { PersistentConnection, ReconnectionWaitEvent, PersistentConnectionEventType } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import Severity from '../../../../base/common/severity.js';
 import { ReloadWindowAction } from '../../../browser/actions/windowActions.js';
 import { Disposable, IDisposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
@@ -855,6 +855,7 @@ export class RemoteAgentConnectionStatusListener extends Disposable implements I
 				label: nls.localize('reconnectNow', "Reconnect Now"),
 				callback: () => {
 					reconnectWaitEvent?.skipWait();
+					PersistentConnection.skipReconnectionWaits(); // also the extension host
 				}
 			};
 
