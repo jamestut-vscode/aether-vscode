@@ -472,6 +472,11 @@ export class NativeExtensionService extends AbstractExtensionService implements 
 	}
 
 	protected async _onExtensionHostExit(code: number): Promise<void> {
+		if (this._usesResolver) {
+			// Stopping the local extension host also ends its connections, which must not look like a lost connection
+			this._remoteAgentService.getConnection()?.dispose();
+		}
+
 		// Dispose everything associated with the extension host
 		await this._doStopExtensionHosts();
 

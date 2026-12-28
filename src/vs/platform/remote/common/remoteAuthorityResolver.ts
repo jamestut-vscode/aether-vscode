@@ -156,6 +156,9 @@ export interface IRemoteAuthorityResolverService {
 	 */
 	getCanonicalURI(uri: URI): Promise<URI>;
 
+	/**
+	 * Forgets the last result. Those who still wait for a result keep waiting and get the next one.
+	 */
 	_clearResolvedAuthority(authority: string): void;
 	_setResolvedAuthority(resolvedAuthority: ResolvedAuthority, resolvedOptions?: ResolvedOptions): void;
 	_setResolvedAuthorityError(authority: string, err: any): void;

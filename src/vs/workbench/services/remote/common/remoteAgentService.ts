@@ -8,7 +8,7 @@ import { RemoteAgentConnectionContext, IRemoteAgentEnvironment } from '../../../
 import { IChannel, IServerChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { IDiagnosticInfoOptions, IDiagnosticInfo } from '../../../../platform/diagnostics/common/diagnostics.js';
 import { Event } from '../../../../base/common/event.js';
-import { PersistentConnectionEvent } from '../../../../platform/remote/common/remoteAgentConnection.js';
+import { ManagementPersistentConnection, PersistentConnectionEvent } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import { ITelemetryData, TelemetryLevel } from '../../../../platform/telemetry/common/telemetry.js';
 import { timeout } from '../../../../base/common/async.js';
 
@@ -38,7 +38,7 @@ export interface IRemoteAgentService {
 	getRoundTripTime(): Promise<number | undefined>;
 
 	/**
-	 * Gracefully ends the current connection, if any.
+	 * Gracefully ends the current connection, if any. Resolves when the server has confirmed it.
 	 */
 	endConnection(): Promise<void>;
 
@@ -60,6 +60,8 @@ export interface IRemoteAgentConnection {
 
 	readonly onReconnecting: Event<void>;
 	readonly onDidStateChange: Event<PersistentConnectionEvent>;
+
+	getManagementConnection(): ManagementPersistentConnection | null;
 
 	end(): Promise<void>;
 	dispose(): void;
