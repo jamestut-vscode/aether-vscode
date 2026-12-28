@@ -126,6 +126,8 @@ export interface IProductConfiguration {
 	readonly quality?: string;
 	readonly commit?: string;
 
+	readonly ipcVersion: string;
+
 	readonly nameShort: string;
 	readonly nameLong: string;
 

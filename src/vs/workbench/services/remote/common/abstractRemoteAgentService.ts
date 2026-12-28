@@ -39,7 +39,7 @@ export abstract class AbstractRemoteAgentService extends Disposable implements I
 	) {
 		super();
 		if (this._environmentService.remoteAuthority) {
-			this._connection = this._register(new RemoteAgentConnection(this._environmentService.remoteAuthority, productService.commit, productService.quality, this.remoteSocketFactoryService, this._remoteAuthorityResolverService, signService, this._logService));
+			this._connection = this._register(new RemoteAgentConnection(this._environmentService.remoteAuthority, productService.ipcVersion, productService.quality, this.remoteSocketFactoryService, this._remoteAuthorityResolverService, signService, this._logService));
 		} else {
 			this._connection = null;
 		}
@@ -165,7 +165,7 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 
 	constructor(
 		remoteAuthority: string,
-		private readonly _commit: string | undefined,
+		private readonly _ipcVersion: string,
 		private readonly _quality: string | undefined,
 		private readonly _remoteSocketFactoryService: IRemoteSocketFactoryService,
 		private readonly _remoteAuthorityResolverService: IRemoteAuthorityResolverService,
@@ -223,7 +223,7 @@ class RemoteAgentConnection extends Disposable implements IRemoteAgentConnection
 	private async _createConnection(): Promise<Client<RemoteAgentConnectionContext>> {
 		let firstCall = true;
 		const options: IConnectionOptions = {
-			commit: this._commit,
+			ipcVersion: this._ipcVersion,
 			quality: this._quality,
 			addressProvider: {
 				getAddress: async () => {

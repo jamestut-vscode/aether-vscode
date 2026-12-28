@@ -521,7 +521,7 @@ export class NativeLocalProcessExtensionHost extends Disposable implements IExte
 		this.extensions = initData.extensions;
 		const workspace = this._contextService.getWorkspace();
 		return {
-			commit: this._productService.commit,
+			ipcVersion: this._productService.ipcVersion,
 			version: this._productService.version,
 			quality: this._productService.quality,
 			date: this._productService.date,
