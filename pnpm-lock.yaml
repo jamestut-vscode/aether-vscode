@@ -304,34 +304,34 @@ importers:
         version: 1.3.0
       '@xterm/addon-clipboard':
         specifier: ^0.3.0-beta.335
-        version: 0.3.0-beta.335(@xterm/xterm@6.1.0-beta.337)
+        version: 0.3.0-beta.335(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-image':
         specifier: ^0.10.0-beta.332
-        version: 0.10.0-beta.332(@xterm/xterm@6.1.0-beta.337)
+        version: 0.10.0-beta.332(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-ligatures':
         specifier: ^0.11.0-beta.331
-        version: 0.11.0-beta.331(@xterm/xterm@6.1.0-beta.337)
+        version: 0.11.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-progress':
         specifier: ^0.3.0-beta.331
-        version: 0.3.0-beta.331(@xterm/xterm@6.1.0-beta.337)
+        version: 0.3.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-search':
         specifier: ^0.17.0-beta.331
-        version: 0.17.0-beta.331(@xterm/xterm@6.1.0-beta.337)
+        version: 0.17.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-serialize':
         specifier: ^0.15.0-beta.331
-        version: 0.15.0-beta.331(@xterm/xterm@6.1.0-beta.337)
+        version: 0.15.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-unicode11':
         specifier: ^0.10.0-beta.331
-        version: 0.10.0-beta.331(@xterm/xterm@6.1.0-beta.337)
+        version: 0.10.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/addon-webgl':
         specifier: ^0.20.0-beta.330
-        version: 0.20.0-beta.330(@xterm/xterm@6.1.0-beta.337)
+        version: 0.20.0-beta.330(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)
       '@xterm/headless':
         specifier: ^6.1.0-beta.335
         version: 6.1.0-beta.335
       '@xterm/xterm':
-        specifier: ^6.1.0-beta.337
-        version: 6.1.0-beta.337
+        specifier: https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
+        version: https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
       chrome-remote-interface:
         specifier: ^0.33.0
         version: 0.33.0
@@ -5859,50 +5859,59 @@ packages:
 
   '@xterm/addon-clipboard@0.3.0-beta.335':
     resolution: {integrity: sha512-LVuJcdUTMxzT9oWj5IrAaVe33pveD04izzIM5g3ny4pgbz0Csffn6qVmZ5SnwfJ08fp/0wDxRwnpcsd7cTpZBA==}
+    version: 0.3.0-beta.335
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-image@0.10.0-beta.332':
     resolution: {integrity: sha512-9Ny3X2w41hTnr4pTraV0PkwhS4rEtUR6UkbBWJCu22pngzoSb7RdLDDi221aacsIKiKtQwQCIDVq3m6wGhw9Mg==}
+    version: 0.10.0-beta.332
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-ligatures@0.11.0-beta.331':
     resolution: {integrity: sha512-RZjGMHwraIB/fZEZOrhtUYxvJobGQGBEY3ao/hbi5oxwGfQoUlX6PaFTUN3KCX+zFBDgpvq70kK53wyTzcnXVQ==}
+    version: 0.11.0-beta.331
     engines: {node: '>8.0.0'}
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-progress@0.3.0-beta.331':
     resolution: {integrity: sha512-4PylaZeZnBeJmTLFZ76DAF/hmUW8kk0igYhDvgeVpLV5no/ud+hmtXXOFAC7BrtE5ltkW9fFjItm+cHXTj13+A==}
+    version: 0.3.0-beta.331
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-search@0.17.0-beta.331':
     resolution: {integrity: sha512-oYdFS2BXVXzwosRJ9kf9niHABDaLBBk2YgAmCyYz3gQgqXb5omgQH2NcBESc1qqf0G5SzJRWTcFaNWE7aakd6A==}
+    version: 0.17.0-beta.331
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-serialize@0.15.0-beta.331':
     resolution: {integrity: sha512-UQL26TFwWulbhrvdLE21hx32hju5B6B9tTihqvd1XwfB7Fbje459/gC2Eha2Dane7YU+SZ+PIcsloA5zd4AwnQ==}
+    version: 0.15.0-beta.331
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-unicode11@0.10.0-beta.331':
     resolution: {integrity: sha512-GW2EOP+4+ZXQS/KfTgriP2QxDOSMe9ffnEkq7tgIwAfiTUcE3X/oxn6wBNdyxuM/5mLyK7wzi1O8ycV83yAYPw==}
+    version: 0.10.0-beta.331
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/addon-webgl@0.20.0-beta.330':
     resolution: {integrity: sha512-gcxemutOlpGCEnxZckSwR8oZ/twZXrcQw6N3aRcDVrPguIMr9YvrzegfllCo4WxRnOc4gWkHhjD1toX3emug3A==}
+    version: 0.20.0-beta.330
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.337
 
   '@xterm/headless@6.1.0-beta.335':
     resolution: {integrity: sha512-3/hfyBw8B67K1x0yy7R6H8oodJgleTxCpuc57Ulwb5YLNc7kF6yMJF8ig/tk4vZilRzdSmoh1xFvwbBjgnU6hg==}
 
-  '@xterm/xterm@6.1.0-beta.337':
-    resolution: {integrity: sha512-zstczNBAT/FaaWzCCoLx3DavRcAW0ndK7g/Y0893nPvZwWmjMU8WeuqJYqMRVommGwv1KRoxdlOOt0KukxHadA==}
+  '@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz':
+    resolution: {integrity: sha512-3z2ftJbrNy4dvlzqy3cSoOigkFhjY8dM8K7DdRXjTCb1Sxs5TIIFhvIojfyS030kjGw7xXm7A9aRsBeNMtj3XA==, tarball: https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz}
+    version: 6.1.0-beta.337-m1
 
   '@xtuc/ieee754@1.2.0':
     resolution: {integrity: sha512-DX8nKgqcGwsc0eJSqYt5lwP4DH5FlHnmuWWBRy7X0NcaGR0ZtuyeESgMwTYVEtxmsNGY+qit4QYT/MIYTOTPeA==}
@@ -16450,43 +16459,43 @@ snapshots:
 
   '@xmldom/xmldom@0.8.15': {}
 
-  '@xterm/addon-clipboard@0.3.0-beta.335(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-clipboard@0.3.0-beta.335(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-image@0.10.0-beta.332(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-image@0.10.0-beta.332(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-ligatures@0.11.0-beta.331(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-ligatures@0.11.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
       lru-cache: 11.5.1
       opentype.js: 2.0.0
 
-  '@xterm/addon-progress@0.3.0-beta.331(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-progress@0.3.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-search@0.17.0-beta.331(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-search@0.17.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-serialize@0.15.0-beta.331(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-serialize@0.15.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-unicode11@0.10.0-beta.331(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-unicode11@0.10.0-beta.331(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
-  '@xterm/addon-webgl@0.20.0-beta.330(@xterm/xterm@6.1.0-beta.337)':
+  '@xterm/addon-webgl@0.20.0-beta.330(@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz)':
     dependencies:
-      '@xterm/xterm': 6.1.0-beta.337
+      '@xterm/xterm': https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz
 
   '@xterm/headless@6.1.0-beta.335': {}
 
-  '@xterm/xterm@6.1.0-beta.337': {}
+  '@xterm/xterm@https://github.com/jamestut-vscode/aether-xterm/releases/download/6.1.0-beta.337-m1/xtermjs.tar.gz': {}
 
   '@xtuc/ieee754@1.2.0': {}
 
