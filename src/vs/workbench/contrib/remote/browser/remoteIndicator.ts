@@ -277,9 +277,9 @@ export class RemoteStatusIndicator extends Disposable implements IWorkbenchContr
 					switch (e.type) {
 						case PersistentConnectionEventType.ConnectionLost:
 						case PersistentConnectionEventType.ReconnectionRunning:
-						case PersistentConnectionEventType.ReconnectionWait:
 							this.setConnectionState('reconnecting');
 							break;
+						case PersistentConnectionEventType.ReconnectionWait:
 						case PersistentConnectionEventType.ReconnectionPermanentFailure:
 							this.setConnectionState('disconnected');
 							break;
