@@ -78,13 +78,12 @@ suite('ExtHostBulkEdits.applyWorkspaceEdit', () => {
 		assert.ok(typeof (<IWorkspaceTextEditDto>first).versionId === 'undefined');
 	});
 
-	test('requires workspaceEditUndoStops proposal for undoStop metadata', async () => {
+	test('does not require the workspaceEditUndoStops proposal for undoStop metadata', async () => {
 		const edit = new extHostTypes.WorkspaceEdit();
 		edit.replace(resource, new extHostTypes.Range(0, 0, 0, 0), 'a');
-		assert.throws(
-			() => bulkEdits.applyWorkspaceEdit(edit, nullExtensionDescription, { undoStopBefore: false, undoStopAfter: false }),
-			/workspaceEditUndoStops/
-		);
+		await bulkEdits.applyWorkspaceEdit(edit, nullExtensionDescription, { undoStopBefore: false, undoStopAfter: false });
+		assert.strictEqual(lastUndoStopBefore, false);
+		assert.strictEqual(lastUndoStopAfter, false);
 	});
 
 	test('forwards undoStopBefore and undoStopAfter when proposal is enabled', async () => {
@@ -96,16 +95,14 @@ suite('ExtHostBulkEdits.applyWorkspaceEdit', () => {
 		assert.strictEqual(lastUndoStopAfter, false);
 	});
 
-	test('applyWorkspaceEditSequence requires workspaceEditUndoStops proposal and forwards steps', async () => {
+	test('applyWorkspaceEditSequence does not require the workspaceEditUndoStops proposal and forwards steps', async () => {
 		const edit1 = new extHostTypes.WorkspaceEdit();
 		edit1.replace(resource, new extHostTypes.Range(0, 0, 0, 0), 'a');
 		const edit2 = new extHostTypes.WorkspaceEdit();
 		edit2.replace(resource, new extHostTypes.Range(0, 1, 0, 1), ' ');
 
-		assert.throws(
-			() => bulkEdits.applyWorkspaceEditSequence([{ edit: edit1 }], nullExtensionDescription),
-			/workspaceEditUndoStops/
-		);
+		await bulkEdits.applyWorkspaceEditSequence([{ edit: edit1 }], nullExtensionDescription);
+		assert.strictEqual(workspaceEditSequence?.length, 1);
 
 		const extension = { ...nullExtensionDescription, enabledApiProposals: ['workspaceEditUndoStops'] };
 		await bulkEdits.applyWorkspaceEditSequence([

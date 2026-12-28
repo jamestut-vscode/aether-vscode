@@ -157,7 +157,7 @@ suite('ExtHostLanguageFeatures', function () {
 
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('AutoClosingPair.beforeText requires proposed API', async () => {
+	test('AutoClosingPair.beforeText does not require a declared proposal', async () => {
 		const setLanguageConfiguration = sinon.stub(mainThread, '$setLanguageConfiguration');
 		store.add(toDisposable(() => setLanguageConfiguration.restore()));
 		disposables.add(extHost.setLanguageConfiguration(defaultExtension, 'testLanguage', {
@@ -167,16 +167,7 @@ suite('ExtHostLanguageFeatures', function () {
 		const configuration: vscode.LanguageConfiguration = {
 			autoClosingPairs: [{ open: '{', close: '}', beforeText: /\{$/ }]
 		};
-		assert.throws(
-			() => extHost.setLanguageConfiguration(defaultExtension, 'testLanguage', configuration),
-			/CANNOT use API proposal: autoClosingPairBeforeText/
-		);
-
-		disposables.add(extHost.setLanguageConfiguration(
-			{ ...defaultExtension, enabledApiProposals: ['autoClosingPairBeforeText'] },
-			'testLanguage',
-			configuration
-		));
+		disposables.add(extHost.setLanguageConfiguration(defaultExtension, 'testLanguage', configuration));
 		await rpcProtocol.sync();
 		assert.strictEqual(setLanguageConfiguration.callCount, 2);
 	});

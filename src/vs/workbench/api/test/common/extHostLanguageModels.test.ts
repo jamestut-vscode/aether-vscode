@@ -74,9 +74,10 @@ suite('ExtHostLanguageModels reasoning capabilities', () => {
 	});
 
 	for (const capabilities of [{ apiType: LanguageModelChatApiType.Messages }, { adaptiveThinking: false }]) {
-		test(`requires the languageModelCapabilities proposal for ${Object.keys(capabilities)[0]}`, async () => {
+		test(`does not require the languageModelCapabilities proposal for ${Object.keys(capabilities)[0]}`, async () => {
 			const { host } = createHost([model('test-model', capabilities)], false);
-			await assert.rejects(host.$provideLanguageModelChatInfo('test', { silent: true }, CancellationToken.None), /languageModelCapabilities/);
+			const [info] = await host.$provideLanguageModelChatInfo('test', { silent: true }, CancellationToken.None);
+			assert.strictEqual(info.metadata.id, 'test-model');
 		});
 	}
 });

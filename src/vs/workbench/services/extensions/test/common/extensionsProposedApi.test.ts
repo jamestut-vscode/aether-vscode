@@ -31,8 +31,8 @@ suite('ExtensionsProposedApi', () => {
 		assert.deepStrictEqual(getEnabledApiProposals('pub.ext', { 'pub.ext': ['externalUriOpener'] }, ['externalUriOpener', 'terminalShellEnv']), ['externalUriOpener']);
 	});
 
-	test('extensions not listed in product.json cannot use proposals', () => {
-		assert.deepStrictEqual(getEnabledApiProposals('pub.ext', {}, ['externalUriOpener']), []);
+	test('extensions not listed in product.json use every declared proposal', () => {
+		assert.deepStrictEqual(getEnabledApiProposals('pub.ext', {}, ['externalUriOpener']), ['externalUriOpener']);
 	});
 
 	test('hard-coded exceptions use every declared proposal, even when product.json lists fewer', () => {
