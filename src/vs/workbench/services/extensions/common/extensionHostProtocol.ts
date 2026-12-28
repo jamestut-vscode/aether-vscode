@@ -133,10 +133,24 @@ export interface IExtHostReduceGraceTimeMessage {
 	type: 'VSCODE_EXTHOST_IPC_REDUCE_GRACE_TIME';
 }
 
+/** Asks the server for scanned manifests by their hashes. */
+export interface IExtHostGetManifestsMessage {
+	type: 'VSCODE_EXTHOST_IPC_GET_MANIFESTS';
+	hashes: string[];
+}
+
+/** The JSON of the manifests that the server still has, by their hashes. */
+export interface IExtHostManifestsMessage {
+	type: 'VSCODE_EXTHOST_IPC_MANIFESTS';
+	manifests: Record<string, string>;
+}
+
 export const enum MessageType {
 	Initialized,
 	Ready,
-	Terminate
+	Terminate,
+	/** The extension host cannot resolve the references in the init data, and needs it without them. */
+	NeedsCompleteInitData
 }
 
 export function createMessageOfType(type: MessageType): VSBuffer {
@@ -146,6 +160,7 @@ export function createMessageOfType(type: MessageType): VSBuffer {
 		case MessageType.Initialized: result.writeUInt8(1, 0); break;
 		case MessageType.Ready: result.writeUInt8(2, 0); break;
 		case MessageType.Terminate: result.writeUInt8(3, 0); break;
+		case MessageType.NeedsCompleteInitData: result.writeUInt8(4, 0); break;
 	}
 
 	return result;
@@ -160,6 +175,7 @@ export function isMessageOfType(message: VSBuffer, type: MessageType): boolean {
 		case 1: return type === MessageType.Initialized;
 		case 2: return type === MessageType.Ready;
 		case 3: return type === MessageType.Terminate;
+		case 4: return type === MessageType.NeedsCompleteInitData;
 		default: return false;
 	}
 }

@@ -19,9 +19,10 @@ import { IRemoteExtensionHostStartParams } from '../../platform/remote/common/re
 import { getResolvedShellEnv } from '../../platform/shell/node/shellEnv.js';
 import { IExtensionHostStatusService } from './extensionHostStatusService.js';
 import { getNLSConfiguration } from './remoteLanguagePacks.js';
+import { IScannedManifestsService } from './scannedManifestsService.js';
 import { IServerEnvironmentService } from './serverEnvironmentService.js';
 import { IPCExtHostConnection, SocketExtHostConnection, writeExtHostConnection } from '../../workbench/services/extensions/common/extensionHostEnv.js';
-import { IExtHostReadyMessage, IExtHostReduceGraceTimeMessage, IExtHostSocketMessage } from '../../workbench/services/extensions/common/extensionHostProtocol.js';
+import { IExtHostGetManifestsMessage, IExtHostManifestsMessage, IExtHostReadyMessage, IExtHostReduceGraceTimeMessage, IExtHostSocketMessage } from '../../workbench/services/extensions/common/extensionHostProtocol.js';
 
 export async function buildUserEnvironment(startParamsEnv: { [key: string]: string | null } = {}, withUserShellEnvironment: boolean, language: string, environmentService: IServerEnvironmentService, logService: ILogService, configurationService: IConfigurationService): Promise<IProcessEnvironment> {
 	const nlsConfig = await getNLSConfiguration(language, environmentService.userDataPath);
@@ -124,7 +125,8 @@ export class ExtensionHostConnection extends Disposable {
 		@IServerEnvironmentService private readonly _environmentService: IServerEnvironmentService,
 		@ILogService private readonly _logService: ILogService,
 		@IExtensionHostStatusService private readonly _extensionHostStatusService: IExtensionHostStatusService,
-		@IConfigurationService private readonly _configurationService: IConfigurationService
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
+		@IScannedManifestsService private readonly _scannedManifestsService: IScannedManifestsService
 	) {
 		super();
 		this._canSendSocket = (!isWindows || !this._environmentService.args['socket-path']);
@@ -310,6 +312,13 @@ export class ExtensionHostConnection extends Disposable {
 				this._extensionHostStatusService.setExitInfo(this._reconnectionToken, { code, signal });
 				this._log(`<${pid}> Extension Host Process exited with code: ${code}, signal: ${signal}.`);
 				this._cleanResources();
+			});
+
+			this._extensionHostProcess.on('message', (msg: IExtHostGetManifestsMessage) => {
+				if (msg?.type === 'VSCODE_EXTHOST_IPC_GET_MANIFESTS') {
+					const reply: IExtHostManifestsMessage = { type: 'VSCODE_EXTHOST_IPC_MANIFESTS', manifests: this._scannedManifestsService.get(msg.hashes) };
+					this._extensionHostProcess?.send(reply);
+				}
 			});
 
 			if (extHostNamedPipeServer) {

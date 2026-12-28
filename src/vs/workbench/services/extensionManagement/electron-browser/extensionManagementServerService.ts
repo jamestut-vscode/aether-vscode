@@ -7,6 +7,7 @@ import { localize } from '../../../../nls.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { ExtensionInstallLocation, IExtensionManagementServer, IExtensionManagementServerService } from '../common/extensionManagement.js';
 import { IRemoteAgentService } from '../../remote/common/remoteAgentService.js';
+import { IRemoteManifestsService } from '../../remote/common/remoteManifestsService.js';
 import { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { ISharedProcessService } from '../../../../platform/ipc/electron-browser/services.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -30,13 +31,14 @@ export class ExtensionManagementServerService extends Disposable implements IExt
 		@IRemoteAgentService remoteAgentService: IRemoteAgentService,
 		@ILabelService labelService: ILabelService,
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IRemoteManifestsService remoteManifestsService: IRemoteManifestsService,
 	) {
 		super();
 		const localExtensionManagementService = this._register(instantiationService.createInstance(NativeExtensionManagementService, sharedProcessService.getChannel('extensions')));
 		this.localExtensionManagementServer = { extensionManagementService: localExtensionManagementService, id: 'local', label: localize('local', "Local") };
 		const remoteAgentConnection = remoteAgentService.getConnection();
 		if (remoteAgentConnection) {
-			const extensionManagementService = instantiationService.createInstance(NativeRemoteExtensionManagementService, remoteAgentConnection.getChannel<IChannel>('extensions'), this.localExtensionManagementServer);
+			const extensionManagementService = instantiationService.createInstance(NativeRemoteExtensionManagementService, remoteManifestsService.wrapChannel(remoteAgentConnection.getChannel<IChannel>('extensions'), 'getInstalled'), this.localExtensionManagementServer);
 			this.remoteExtensionManagementServer = {
 				id: 'remote',
 				extensionManagementService,
