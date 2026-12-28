@@ -58,6 +58,7 @@ interface IRawEditorConfig {
 	trimAutoWhitespace?: unknown;
 	creationOptions?: unknown;
 	largeFileOptimizations?: unknown;
+	largeFileSync?: unknown;
 	bracketPairColorization?: unknown;
 }
 
@@ -159,6 +160,11 @@ export class ModelService extends Disposable implements IModelService {
 		if (config.editor && typeof config.editor.largeFileOptimizations !== 'undefined') {
 			largeFileOptimizations = (config.editor.largeFileOptimizations === 'false' ? false : Boolean(config.editor.largeFileOptimizations));
 		}
+
+		let largeFileSync = EDITOR_MODEL_DEFAULTS.largeFileSync;
+		if (config.editor && typeof config.editor.largeFileSync !== 'undefined') {
+			largeFileSync = (config.editor.largeFileSync === 'false' ? false : Boolean(config.editor.largeFileSync));
+		}
 		let bracketPairColorizationOptions = EDITOR_MODEL_DEFAULTS.bracketPairColorizationOptions;
 		if (config.editor?.bracketPairColorization && typeof config.editor.bracketPairColorization === 'object') {
 			const bpConfig = config.editor.bracketPairColorization as { enabled?: unknown; independentColorPoolPerBracketType?: unknown };
@@ -177,6 +183,7 @@ export class ModelService extends Disposable implements IModelService {
 			defaultEOL: newDefaultEOL,
 			trimAutoWhitespace: trimAutoWhitespace,
 			largeFileOptimizations: largeFileOptimizations,
+			largeFileSync: largeFileSync,
 			bracketPairColorizationOptions
 		};
 	}
