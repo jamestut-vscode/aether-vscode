@@ -54,8 +54,8 @@ suite('isolated mobile package', () => {
 		assert.deepStrictEqual(['desktop', 'server', 'server-web', 'web', 'mobile'].map(target =>
 			getBootstrapEntryPointsForTarget(target as Parameters<typeof getBootstrapEntryPointsForTarget>[0])), [
 			['main', 'mainImpl', 'cli', 'bootstrap-fork'],
-			['server-main', 'server-cli', 'bootstrap-fork'],
-			['server-main', 'server-cli', 'bootstrap-fork'],
+			['server-main', 'server-cli', 'bootstrap-fork', 'server-launcher-main'],
+			['server-main', 'server-cli', 'bootstrap-fork', 'server-launcher-main'],
 			[],
 			[],
 		]);
