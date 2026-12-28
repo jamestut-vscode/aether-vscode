@@ -13,18 +13,15 @@ import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keyb
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { ipcRenderer } from '../../../../base/parts/sandbox/electron-browser/globals.js';
 import { IDiagnosticInfoOptions, IRemoteDiagnosticInfo } from '../../../../platform/diagnostics/common/diagnostics.js';
-import { INativeWorkbenchEnvironmentService } from '../../../services/environment/electron-browser/environmentService.js';
 import { PersistentConnectionEventType } from '../../../../platform/remote/common/remoteAgentConnection.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IConfigurationRegistry, Extensions as ConfigurationExtensions } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IRemoteAuthorityResolverService } from '../../../../platform/remote/common/remoteAuthorityResolver.js';
 import { OpenLocalFileFolderCommand, OpenLocalFileCommand, OpenLocalFolderCommand, SaveLocalFileCommand, RemoteFileDialogContext } from '../../../services/dialogs/browser/simpleFileDialog.js';
-import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/workspace/common/workspace.js';
 import { ITelemetryService, TELEMETRY_CRASH_REPORTER_SETTING_ID, TELEMETRY_OLD_SETTING_ID, TELEMETRY_SETTING_ID } from '../../../../platform/telemetry/common/telemetry.js';
 import { getTelemetryLevel } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import { IContextKeyService, RawContextKey, ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -126,42 +123,6 @@ class RemoteTelemetryEnablementUpdater extends Disposable implements IWorkbenchC
 }
 
 
-class RemoteEmptyWorkbenchPresentation extends Disposable implements IWorkbenchContribution {
-
-	static readonly ID = 'workbench.contrib.remoteEmptyWorkbenchPresentation';
-
-	constructor(
-		@INativeWorkbenchEnvironmentService environmentService: INativeWorkbenchEnvironmentService,
-		@IRemoteAuthorityResolverService remoteAuthorityResolverService: IRemoteAuthorityResolverService,
-		@IConfigurationService configurationService: IConfigurationService,
-		@ICommandService commandService: ICommandService,
-		@IWorkspaceContextService contextService: IWorkspaceContextService
-	) {
-		super();
-
-		function shouldShowExplorer(): boolean {
-			const startupEditor = configurationService.getValue<string>('workbench.startupEditor');
-			return startupEditor !== 'welcomePage' && startupEditor !== 'welcomePageInEmptyWorkbench';
-		}
-
-		function shouldShowTerminal(): boolean {
-			return shouldShowExplorer();
-		}
-
-		const { remoteAuthority, filesToDiff, filesToMerge, filesToOpenOrCreate, filesToWait } = environmentService;
-		if (remoteAuthority && contextService.getWorkbenchState() === WorkbenchState.EMPTY && !filesToDiff?.length && !filesToMerge?.length && !filesToOpenOrCreate?.length && !filesToWait) {
-			remoteAuthorityResolverService.resolveAuthority(remoteAuthority).then(() => {
-				if (shouldShowExplorer()) {
-					commandService.executeCommand('workbench.view.explorer');
-				}
-				if (shouldShowTerminal()) {
-					commandService.executeCommand('workbench.action.terminal.toggleTerminal');
-				}
-			});
-		}
-	}
-}
-
 /**
  * Sets the 'wslFeatureInstalled' context key if the WSL feature is or was installed on this machine.
  */
@@ -202,7 +163,6 @@ class WSLContextKeyInitializer extends Disposable implements IWorkbenchContribut
 registerWorkbenchContribution2(RemoteAgentDiagnosticListener.ID, RemoteAgentDiagnosticListener, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(RemoteExtensionHostEnvironmentUpdater.ID, RemoteExtensionHostEnvironmentUpdater, WorkbenchPhase.Eventually);
 registerWorkbenchContribution2(RemoteTelemetryEnablementUpdater.ID, RemoteTelemetryEnablementUpdater, WorkbenchPhase.BlockRestore);
-registerWorkbenchContribution2(RemoteEmptyWorkbenchPresentation.ID, RemoteEmptyWorkbenchPresentation, WorkbenchPhase.BlockRestore);
 if (isWindows) {
 	registerWorkbenchContribution2(WSLContextKeyInitializer.ID, WSLContextKeyInitializer, WorkbenchPhase.BlockRestore);
 }
