@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import path from 'path';
 import * as os from 'os';
 import * as child_process from 'child_process';
-import { separateRoots, distroRoots } from './dirs.ts';
+import { separateRoots, distroRoots, npmExtensions } from './dirs.ts';
 import { ensureElectronTypes } from './electronTypes.ts';
 import { finishCloudSandbox } from './cloudSandbox.ts';
 import { getNativeBuildEnv, nativeBuildKeys } from './pnpm/nativeBuildEnv.ts';
@@ -107,6 +107,26 @@ async function pnpmInstallAsync(dir: string, env: NodeJS.ProcessEnv): Promise<vo
 			for (const line of output.trim().split('\n')) {
 				log(dir, line);
 			}
+		}
+	}
+}
+
+/**
+ * Installs an extension from a git submodule with npm, from its own `package-lock.json`. Their
+ * packages are only build tools, which need no install scripts.
+ */
+async function npmInstallExtensionAsync(dir: string): Promise<void> {
+	if (!fs.existsSync(path.join(root, dir, 'package.json'))) {
+		throw new Error(`${dir} is empty. Run \`git submodule update --init\`.`);
+	}
+	log(dir, 'Installing dependencies with npm...');
+	const isWindows = process.platform === 'win32';
+	const output = await spawnAsync(isWindows ? 'npm.cmd' : 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+		env: clearNativeBuildEnv({ ...process.env }), cwd: path.join(root, dir), shell: isWindows
+	});
+	if (output.trim()) {
+		for (const line of output.trim().split('\n')) {
+			log(dir, line);
 		}
 	}
 }
@@ -243,6 +263,10 @@ async function main() {
 		}
 	}
 
+	for (const dir of npmExtensions) {
+		parallelTasks.push(() => npmInstallExtensionAsync(dir));
+	}
+
 	// The native roots install in parallel: each has its own node_modules, and their native modules
 	// build with the headers that the preinstall installed before any of them, so their builds don't
 	// download headers into node-gyp's shared cache at the same time. Set
@@ -269,7 +293,7 @@ async function main() {
 
 	// JS-only roots run in parallel
 	const concurrency = Math.min(os.cpus().length, 8);
-	log('.', `Running ${parallelTasks.length} pnpm installs with concurrency ${concurrency}...`);
+	log('.', `Running ${parallelTasks.length} installs with concurrency ${concurrency}...`);
 	await runWithConcurrency(parallelTasks, concurrency);
 
 	child_process.execSync('git config pull.rebase merges');

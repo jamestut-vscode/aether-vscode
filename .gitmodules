@@ -1,0 +1,6 @@
+[submodule "ext-vscode-remote-resolver"]
+    path = extensions/vscode-remote-resolver
+    url = https://github.com/jamestut-vscode/vscode-remote-resolver.git
+[submodule "ext-vscext-copy-path"]
+    path = extensions/vscext-copy-path
+    url = https://github.com/jamestut/vscext-copy-path.git
