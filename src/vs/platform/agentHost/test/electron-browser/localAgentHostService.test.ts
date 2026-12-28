@@ -17,6 +17,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { runWithFakedTimers } from '../../../../base/test/common/timeTravelScheduler.js';
 import { ConfigurationTarget, IConfigurationService, IConfigurationValue } from '../../../configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../configuration/test/common/testConfigurationService.js';
+import { ChatAIDisabledSettingId } from '../../../chat/common/chatSettings.js';
 import { IEnvironmentService } from '../../../environment/common/environment.js';
 import { IInstantiationService } from '../../../instantiation/common/instantiation.js';
 import { TestInstantiationService } from '../../../instantiation/test/common/instantiationServiceMock.js';
@@ -173,6 +174,17 @@ suite('LocalAgentHostServiceClient events', () => {
 		const beforeStart = service.clientConnectionKind;
 		service.startAgentHost();
 		assert.deepStrictEqual([beforeStart, service.clientConnectionKind], [AgentHostClientConnectionKind.Local, AgentHostClientConnectionKind.Local]);
+	});
+
+	test('does not start the host while the AI features are disabled', async () => {
+		const configurationService = new TestConfigurationService({ [ChatAIDisabledSettingId]: true });
+		const { service, connectCount } = createService(configurationService);
+		service.startAgentHost();
+		const whileDisabled = connectCount();
+
+		await configurationService.setUserConfiguration(ChatAIDisabledSettingId, false);
+		service.startAgentHost();
+		assert.deepStrictEqual([whileDisabled, connectCount()], [0, 1]);
 	});
 
 	test('sends the owning workspace and negotiates the session URI for local management creation', async () => {

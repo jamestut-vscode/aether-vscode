@@ -540,6 +540,7 @@ registerAction2(class extends Action2 {
 			id: 'agentsVoice.simulateConnection',
 			title: nls.localize2('agentsVoice.simulateConnection', "Voice: Simulate Connection (Dev)"),
 			f1: true,
+			precondition: ChatContextKeys.enabled,
 		});
 	}
 	async run(accessor: ServicesAccessor): Promise<void> {
@@ -556,6 +557,7 @@ registerAction2(class extends Action2 {
 			id: 'agentsVoice.resetOnboarding',
 			title: nls.localize2('resetAgentsVoiceOnboarding', "Voice: Reset Onboarding"),
 			f1: true,
+			precondition: ChatContextKeys.enabled,
 		});
 	}
 	async run(accessor: ServicesAccessor): Promise<void> {
