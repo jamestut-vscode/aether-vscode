@@ -38,7 +38,6 @@ ignoredOptionalDependencies:
   - '@parcel/watcher-*'
 allowBuilds:
   '@parcel/watcher@2.5.6': true
-  '@vscode/deviceid@0.1.5': true
   '@vscode/fs-copyfile@2.0.0': true
   '@vscode/native-watchdog@1.4.6': true
   '@vscode/spdlog@0.15.8': true
